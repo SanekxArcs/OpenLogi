@@ -28,7 +28,7 @@ use crate::state::{AppState, StateEvent};
 use crate::ui::commit_slider::{CommitSlider, SliderRange};
 use crate::ui::components::{Toggle, control_button, toggle_row};
 use crate::ui::slider_row::SliderRow;
-use crate::ui::theme::{self, Palette, Typography as _};
+use crate::ui::theme::{self, CARD_PAD, Palette, Typography as _};
 
 /// The narrowest a slider cell gets before the sliders stack one per row:
 /// the Pointer tab's column minimum.
@@ -300,7 +300,9 @@ impl MomentumPanel {
                     .w_full()
                     .flex_wrap()
                     .items_start()
-                    .gap_x_6()
+                    // The gutter between the cards above plus both cards'
+                    // padding, so these columns line up with their content.
+                    .gap_x(rems(1. + 2. * CARD_PAD.rems().0))
                     .gap_y_4()
                     .child(cell(slider_row(
                         pal,
@@ -357,12 +359,6 @@ impl Render for MomentumPanel {
         v_flex()
             .gap_4()
             .w_full()
-            .child(scope_line(
-                scope,
-                shown,
-                momentum.enabled.then(|| reset_button(scope, momentum)),
-                pal,
-            ))
             .child(toggle_row(
                 "momentum-scrolling-row",
                 pal,
@@ -377,6 +373,17 @@ impl Render for MomentumPanel {
                             commit(cx, scope, |m| m.enabled = *enabled);
                         }
                     }),
+            ))
+            // Where the settings come from, under the switch they follow.
+            // Reset only in Settings → General: on a mouse's tab it would
+            // write the defaults as the mouse's own settings, and "Use
+            // General settings" is that tab's way back.
+            .child(scope_line(
+                scope,
+                shown,
+                (scope == MomentumScope::General && momentum.enabled)
+                    .then(|| reset_button(scope, momentum)),
+                pal,
             ))
             .when(
                 on_device && momentum.enabled && !shown.smooth_wheel,

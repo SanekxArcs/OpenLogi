@@ -119,6 +119,7 @@ fn paint_curve(
     geometry: CurveGeometry,
     color: Hsla,
     axis: Hsla,
+    ghost: Hsla,
     window: &mut Window,
 ) {
     let inset = px(4.);
@@ -137,9 +138,9 @@ fn paint_curve(
         window.paint_path(floor, axis);
     }
     if let Some(repeat_top) = geometry.repeat_top
-        && let Ok(ghost) = curve_path(plot, geometry.shape, repeat_top, geometry.width).build()
+        && let Ok(ghost_path) = curve_path(plot, geometry.shape, repeat_top, geometry.width).build()
     {
-        window.paint_path(ghost, color.opacity(0.3));
+        window.paint_path(ghost_path, ghost);
     }
     if let Ok(path) = curve_path(plot, geometry.shape, geometry.top, geometry.width).build() {
         window.paint_path(path, color);
@@ -196,7 +197,16 @@ fn tile(
             canvas(
                 |_, _, _| (),
                 move |bounds, (), window, _| {
-                    paint_curve(bounds, geometry, color, pal.border, window);
+                    // The repeat copy is one muted tone on every tile, the
+                    // selected one too, so it reads as a reference line.
+                    paint_curve(
+                        bounds,
+                        geometry,
+                        color,
+                        pal.border,
+                        pal.text_muted.opacity(0.5),
+                        window,
+                    );
                 },
             )
             .size_full(),
