@@ -4,8 +4,8 @@
 //! (free-spin ↔ ratchet), an auto-disengage **sensitivity** slider, the
 //! **scrolling force** slider where the wheel has tunable torque, and a
 //! **permanent ratchet** toggle. Those after the mode only apply in ratchet
-//! mode, so under free-spin they stay in place, disabled, and a caption under
-//! the mode says why.
+//! mode, so under free-spin they are left out and a caption under the mode
+//! says where they are.
 //!
 //! Each change is written to the device *and* persisted to `config.toml` (via
 //! [`AppState::commit_smartshift`]): the device holds wheel mode / threshold /
@@ -15,15 +15,10 @@
 //! events make a device active; this view only consumes the resulting cache.
 
 use gpui::{
-    AnyElement, App, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription,
-    Window, div, prelude::FluentBuilder as _,
+    AnyElement, App, Context, IntoElement, ParentElement, Render, Styled, Subscription, Window, div,
 };
 use gpui_kit::component::button::{Button, ButtonGroup};
-use gpui_kit::component::{
-    Disableable as _, Selectable as _,
-    slider::{Slider, SliderState},
-    v_flex,
-};
+use gpui_kit::component::{Selectable as _, slider::Slider, v_flex};
 use openlogi_core::config::{SMARTSHIFT_AUTO_DISENGAGE_DEFAULT, SMARTSHIFT_MIN_AUTO_DISENGAGE};
 use openlogi_core::hid::{
     SmartShiftAutoDisengage, SmartShiftMode, SmartShiftStatus, SmartShiftThreshold, TunableTorque,
@@ -32,7 +27,6 @@ use openlogi_core::hid::{
 use crate::state::{AppState, DeviceKey, SmartShiftLoad, SmartShiftWriteStatus, StateEvent};
 use crate::ui::commit_slider::{CommitSlider, SliderRange};
 use crate::ui::components::{Toggle, toggle_row};
-use crate::ui::section::section_label;
 use crate::ui::slider_row::SliderRow;
 use crate::ui::status::{retry_line, status_line};
 use crate::ui::theme::{self, Palette, SelectableStyle as _, Typography as _};
@@ -157,7 +151,12 @@ impl SmartShiftPanel {
         };
         let mode_row = v_flex()
             .gap_2()
-            .child(section_label(tr!("pointer.wheel_mode"), pal))
+            .child(
+                div()
+                    .text_body()
+                    .text_color(pal.text_primary)
+                    .child(tr!("pointer.wheel_mode")),
+            )
             .child(mode_control(ratchet, free, ratchet_target, cx))
             .children((!ratchet).then(|| {
                 div()
@@ -166,16 +165,22 @@ impl SmartShiftPanel {
                     .child(tr!("pointer.ratchet_settings_hint"))
             }));
 
+        if !ratchet {
+            return v_flex().w_full().child(mode_row);
+        }
+
         let sensitivity_row = SliderRow::new(
             tr!("pointer.sensitivity"),
-            ratchet_slider(self.threshold.slider(), sensitivity_enabled),
+            Slider::new(self.threshold.slider())
+                .horizontal()
+                .disabled(!sensitivity_enabled),
         )
         .value(display.to_string(), [THRESHOLD_MAX.to_string()])
         .description(tr!("pointer.smartshift_sensitivity_description"))
         .disabled(!sensitivity_enabled);
 
-        let torque_row = self.torque_row(status, ratchet, window, cx);
-        let permanent_row = permanent_row(permanent, ratchet, restore_threshold, status, pal);
+        let torque_row = self.torque_row(status, window, cx);
+        let permanent_row = permanent_row(permanent, restore_threshold, status, pal);
 
         v_flex()
             .gap_4()
@@ -193,19 +198,17 @@ impl SmartShiftPanel {
     fn torque_row(
         &mut self,
         status: SmartShiftStatus,
-        ratchet: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<SliderRow> {
         let committed_torque = status.tunable_torque?;
         self.torque.sync(committed_torque, window, cx);
         let display = self.torque.shown(committed_torque);
-        let control = ratchet_slider(self.torque.slider(), ratchet);
+        let control = Slider::new(self.torque.slider()).horizontal();
         Some(
             SliderRow::new(tr!("pointer.scrolling_force"), control)
                 .value(format!("{display}%"), [format!("{}%", TunableTorque::MAX)])
-                .description(tr!("pointer.scrolling_force_description"))
-                .disabled(!ratchet),
+                .description(tr!("pointer.scrolling_force_description")),
         )
     }
 }
@@ -291,7 +294,6 @@ fn smartshift_write_feedback(
 /// The "Permanent ratchet" toggle row.
 fn permanent_row(
     permanent: bool,
-    ratchet: bool,
     restore_threshold: SmartShiftThreshold,
     status: SmartShiftStatus,
     pal: Palette,
@@ -303,7 +305,6 @@ fn permanent_row(
         tr!("pointer.never_auto_switch_to_free_spin"),
         Toggle::new("smartshift-permanent")
             .selected(permanent)
-            .disabled(!ratchet)
             .on_change(move |permanent, _window, cx| {
                 let auto_disengage = if *permanent {
                     SmartShiftAutoDisengage::Permanent
@@ -320,16 +321,6 @@ fn permanent_row(
                 );
             }),
     )
-}
-
-/// A ratchet-only setting's slider. While the setting does not apply it stays
-/// in place, inert and faded, still filled to its value, so the row keeps its
-/// shape and the value beside the label still reads against it.
-fn ratchet_slider(state: &Entity<SliderState>, enabled: bool) -> impl IntoElement {
-    div()
-        .w_full()
-        .when(!enabled, |this| this.opacity(0.4))
-        .child(Slider::new(state).horizontal().disabled(!enabled))
 }
 
 /// The wheel-mode segmented control, styled like every other segmented

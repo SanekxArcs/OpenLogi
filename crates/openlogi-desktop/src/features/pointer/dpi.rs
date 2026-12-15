@@ -10,7 +10,7 @@
 
 use gpui::{
     AnyElement, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window,
-    div, px,
+    div,
 };
 use gpui_kit::component::{
     Icon, IconName, Selectable as _, Sizable as _,
@@ -26,7 +26,7 @@ use super::pointer_speed::{PointerSpeedFacts, PointerSpeedSlider, pointer_speed_
 use super::report_rate::{ReportRateFacts, report_rate_section};
 use crate::state::{AppState, DeviceKey, DpiLoad, StateEvent};
 use crate::ui::commit_slider::{CommitSlider, SliderRange};
-use crate::ui::components::PresetChip;
+use crate::ui::components::{PresetChip, control_button};
 use crate::ui::slider_row::SliderRow;
 use crate::ui::status::{retry_line, status_line};
 use crate::ui::theme::{self, Palette, Typography as _};
@@ -345,8 +345,6 @@ fn slider_element(
     }
 }
 
-const CHIP_H: f32 = 28.;
-
 /// One DPI preset rendered as a chip. Clicking the chip writes that DPI to
 /// the device and updates `AppState.dpi`; the small × removes the preset.
 fn preset_chip(idx: usize, value: Dpi, active: bool, presets: &[Dpi]) -> impl IntoElement {
@@ -394,10 +392,8 @@ fn preset_chip(idx: usize, value: Dpi, active: bool, presets: &[Dpi]) -> impl In
 
 /// "+" chip that snapshots `AppState.dpi` as a new preset.
 fn add_preset_chip() -> impl IntoElement {
-    Button::new("dpi-preset-add")
-        .compact()
+    control_button("dpi-preset-add")
         .outline()
-        .h(px(CHIP_H))
         .icon(IconName::Plus)
         .label(tr!("common.add"))
         .on_click(|_event, _window, cx| {

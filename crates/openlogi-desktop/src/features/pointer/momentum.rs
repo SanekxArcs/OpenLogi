@@ -18,17 +18,15 @@ use gpui::{
     div, px, relative,
 };
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::slider::Slider;
-use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Selectable as _, h_flex, v_flex};
 use openlogi_core::config::MomentumScrolling;
 
 use super::glide_shape::glide_shape_picker;
 use crate::state::{AppState, StateEvent};
 use crate::ui::commit_slider::{CommitSlider, SliderRange};
-use crate::ui::components::{Toggle, toggle_row};
-use crate::ui::section::section_label;
+use crate::ui::components::{Toggle, control_button, toggle_row};
 use crate::ui::slider_row::SliderRow;
 use crate::ui::theme::{self, Palette, Typography as _};
 
@@ -282,7 +280,7 @@ impl MomentumPanel {
         };
         v_flex()
             .gap_4()
-            .child(group_heading(tr!("pointer.momentum_section_wheel"), pal))
+            .child(divider(pal))
             .child(slider_row(
                 pal,
                 tr!("pointer.momentum_pixels_per_notch"),
@@ -290,7 +288,7 @@ impl MomentumPanel {
                 &self.pixels_per_notch,
                 shown.pixels_per_notch,
             ))
-            .child(group_heading(tr!("pointer.momentum_section_glide"), pal))
+            .child(divider(pal))
             .child(glide_shape_picker(
                 self.scope,
                 momentum.glide_shape,
@@ -326,15 +324,11 @@ impl MomentumPanel {
     }
 }
 
-/// A group's heading inside the card, set off from the group above it by a
-/// hairline. It takes the shared group-label step, a clear step below the
-/// setting titles under it.
-fn group_heading(label: SharedString, pal: Palette) -> impl IntoElement {
-    v_flex()
-        .gap_3()
-        .pt_1()
-        .child(div().h(px(1.)).w_full().bg(pal.border))
-        .child(section_label(label, pal))
+/// The hairline between the card's groups: the switch, the wheel's notch
+/// distance, the glide. Each group's first row names it, so no heading
+/// repeats that.
+fn divider(pal: Palette) -> impl IntoElement {
+    div().h(px(1.)).w_full().bg(pal.border)
 }
 
 impl Render for MomentumPanel {
@@ -403,9 +397,8 @@ fn scope_line(scope: MomentumScope, shown: Snapshot, pal: Palette) -> impl IntoE
                 .justify_between()
                 .child(caption(custom))
                 .child(
-                    Button::new("momentum-use-general")
+                    control_button("momentum-use-general")
                         .outline()
-                        .small()
                         .label(tr!("pointer.momentum_use_general"))
                         .on_click(|_, _, cx| {
                             AppState::apply(cx, |state| {
@@ -471,9 +464,8 @@ fn reset_button(scope: MomentumScope, momentum: MomentumScrolling) -> impl IntoE
         enabled: momentum.enabled,
         ..MomentumScrolling::default()
     };
-    Button::new("momentum-reset")
+    control_button("momentum-reset")
         .outline()
-        .small()
         .label(tr!("pointer.momentum_reset"))
         .disabled(momentum == defaults)
         .on_click(move |_, _, cx| commit(cx, scope, |m| *m = defaults))

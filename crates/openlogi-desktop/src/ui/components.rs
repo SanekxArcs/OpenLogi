@@ -640,8 +640,10 @@ impl RenderOnce for PresetChip {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pal = theme::palette(cx);
         let selected = self.selected;
+        // The house control height, so a row of chips lines up with the
+        // button that adds one.
         self.base
-            .h(px(28.))
+            .h(px(theme::CONTROL_H))
             .px_2()
             .gap_2()
             .items_center()

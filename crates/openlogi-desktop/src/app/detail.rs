@@ -460,7 +460,7 @@ fn pointer_tab(panels: &DetailPanels<'_>, cx: &mut Context<AppView>) -> impl Int
             )
             .child(PanelCard::new(
                 tr!("pointer.momentum_title"),
-                Icon::empty().path("action-icons/chevrons-down.svg"),
+                Icon::empty().path("action-icons/scroll-text.svg"),
                 panels.momentum_panel.clone().into_any_element(),
             )),
     )
