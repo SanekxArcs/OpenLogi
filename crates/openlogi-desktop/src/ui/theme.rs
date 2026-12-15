@@ -63,8 +63,6 @@ pub enum ContentWidth {
     Small,
     /// A wider single panel (680 px at 100%).
     Medium,
-    /// A two-column settings layout (920 px at 100%).
-    Large,
     /// A device visual beside its controls (980 px at 100%).
     ExtraLarge,
     /// The widest workspace layout (1040 px at 100%).
@@ -79,7 +77,6 @@ impl ContentWidth {
             Self::Narrow => rems(27.5),
             Self::Small => rems(35.),
             Self::Medium => rems(42.5),
-            Self::Large => rems(57.5),
             Self::ExtraLarge => rems(61.25),
             Self::DoubleExtraLarge => rems(65.),
         }
@@ -726,12 +723,11 @@ mod tests {
                 ContentWidth::Narrow,
                 ContentWidth::Small,
                 ContentWidth::Medium,
-                ContentWidth::Large,
                 ContentWidth::ExtraLarge,
                 ContentWidth::DoubleExtraLarge,
             ]
             .map(|width| width.rems().to_pixels(px(BASE_REM_SIZE))),
-            [px(440.), px(560.), px(680.), px(920.), px(980.), px(1040.),]
+            [px(440.), px(560.), px(680.), px(980.), px(1040.),]
         );
     }
 

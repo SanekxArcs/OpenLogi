@@ -222,22 +222,22 @@ impl DpiPanel {
                     .value(snapshot.dpi.to_string(), [widest.to_string()])
                     .hint(range_label),
             )
+            // One line: the group's name, then its chips and the button that
+            // adds one, wrapping together when they outgrow the card.
             .child(
-                v_flex()
+                h_flex()
                     .gap_2()
+                    .flex_wrap()
+                    .items_center()
                     .child(
                         div()
                             .text_caption()
                             .text_color(pal.text_muted)
+                            .mr_1()
                             .child(tr!("common.presets")),
                     )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .flex_wrap()
-                            .children(preset_chips)
-                            .child(add_preset_chip()),
-                    ),
+                    .children(preset_chips)
+                    .child(add_preset_chip()),
             )
             .into_any_element()
     }

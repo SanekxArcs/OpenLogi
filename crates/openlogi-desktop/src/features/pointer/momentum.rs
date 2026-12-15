@@ -18,7 +18,7 @@ use gpui::{
     div, px, relative,
 };
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::slider::Slider;
 use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex};
@@ -28,6 +28,7 @@ use super::glide_shape::glide_shape_picker;
 use crate::state::{AppState, StateEvent};
 use crate::ui::commit_slider::{CommitSlider, SliderRange};
 use crate::ui::components::{Toggle, toggle_row};
+use crate::ui::section::section_label;
 use crate::ui::slider_row::SliderRow;
 use crate::ui::theme::{self, Palette, Typography as _};
 
@@ -326,13 +327,14 @@ impl MomentumPanel {
 }
 
 /// A group's heading inside the card, set off from the group above it by a
-/// hairline.
+/// hairline. It takes the shared group-label step, a clear step below the
+/// setting titles under it.
 fn group_heading(label: SharedString, pal: Palette) -> impl IntoElement {
     v_flex()
         .gap_3()
         .pt_1()
         .child(div().h(px(1.)).w_full().bg(pal.border))
-        .child(div().text_body().text_color(pal.text_primary).child(label))
+        .child(section_label(label, pal))
 }
 
 impl Render for MomentumPanel {
@@ -402,7 +404,7 @@ fn scope_line(scope: MomentumScope, shown: Snapshot, pal: Palette) -> impl IntoE
                 .child(caption(custom))
                 .child(
                     Button::new("momentum-use-general")
-                        .ghost()
+                        .outline()
                         .small()
                         .label(tr!("pointer.momentum_use_general"))
                         .on_click(|_, _, cx| {

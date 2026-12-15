@@ -38,6 +38,7 @@ use crate::features::mouse::view::MouseModelView;
 use crate::features::pointer::dpi::DpiPanel;
 use crate::features::pointer::momentum::{MomentumPanel, confirm_turning_off_with_smooth_wheel};
 use crate::features::pointer::smartshift::SmartShiftPanel;
+use crate::features::pointer::thumb_wheel::ThumbWheelPanel;
 use crate::features::profiles::{
     AppCatalogPicker, ProfileIconCache, action_ring_profile_scope_bar, button_profile_scope_bar,
 };
@@ -110,6 +111,7 @@ pub(super) struct DetailPanels<'a> {
     pub disable_keys_panel: &'a gpui::Entity<DisableKeysPanel>,
     pub dpi_panel: &'a gpui::Entity<DpiPanel>,
     pub smartshift_panel: &'a gpui::Entity<SmartShiftPanel>,
+    pub thumb_wheel_panel: &'a gpui::Entity<ThumbWheelPanel>,
     pub momentum_panel: &'a gpui::Entity<MomentumPanel>,
     pub lighting_panel: &'a gpui::Entity<LightingPanel>,
     pub camera_preview: &'a gpui::Entity<CameraPreview>,
@@ -145,13 +147,7 @@ pub(super) fn detail_content(
         DetailTab::Keys => {
             keys_tab(panels.keyboard_model, profile_icons, app_catalog, cx).into_any_element()
         }
-        DetailTab::Pointer => pointer_tab(
-            panels.dpi_panel,
-            panels.smartshift_panel,
-            panels.momentum_panel,
-            cx,
-        )
-        .into_any_element(),
+        DetailTab::Pointer => pointer_tab(panels, cx).into_any_element(),
         DetailTab::Lighting => lighting_tab(panels.lighting_panel).into_any_element(),
         DetailTab::Camera => camera_tab(
             panels.camera_preview,
@@ -422,59 +418,51 @@ fn action_ring_tab(
         ))
 }
 
-/// Pointer tab: the DPI panel, the SmartShift wheel controls, and the
-/// scroll-wheel preferences, each in a titled card, then momentum scrolling
-/// across the bottom. Use a responsive two-column grid that still fits the
-/// window's 720 px minimum width, so these short controls don't force a
-/// vertical scroll.
-fn pointer_tab(
-    dpi_panel: &gpui::Entity<DpiPanel>,
-    smartshift_panel: &gpui::Entity<SmartShiftPanel>,
-    momentum_panel: &gpui::Entity<MomentumPanel>,
-    cx: &mut Context<AppView>,
-) -> impl IntoElement {
+/// Pointer tab: two columns of cards over momentum scrolling. The left
+/// column holds what the pointer and the wheel's hardware do (DPI, then
+/// SmartShift); the right one how the wheels scroll (then onboard memory on
+/// the mice that have it). Each card hugs its content, so neither column
+/// shows a stretched card with empty space under its last control. Below the
+/// window's two-column width the columns stack.
+fn pointer_tab(panels: &DetailPanels<'_>, cx: &mut Context<AppView>) -> impl IntoElement {
     let pal = theme::palette(cx);
+    let column = || v_flex().min_w(POINTER_CARD_MIN_W).flex_1().gap_4();
     tab_body(
         DetailTab::Pointer,
-        ContentWidth::Large,
-        h_flex()
+        ContentWidth::DoubleExtraLarge,
+        v_flex()
             .w_full()
-            .items_stretch()
             .gap_4()
-            .flex_wrap()
-            .child(pointer_grid_card(
-                PanelCard::new(
-                    tr!("device.pointer_tuning"),
-                    Icon::empty().path("action-icons/gauge.svg"),
-                    dpi_panel.clone().into_any_element(),
-                )
-                .fill(),
-            ))
-            .child(pointer_grid_card(
-                PanelCard::new(
-                    tr!("pointer.smartshift"),
-                    Icon::empty().path("action-icons/refresh-cw.svg"),
-                    smartshift_panel.clone().into_any_element(),
-                )
-                .fill(),
-            ))
             .child(
-                div()
-                    .min_w(POINTER_CARD_MIN_W)
-                    .flex_1()
-                    .child(scrolling_card(pal, cx)),
-            )
-            .children(onboard_card(pal, cx).map(pointer_grid_card))
-            // Full width, so it always starts its own row at the bottom.
-            .child(
-                div().w_full().child(
-                    PanelCard::new(
-                        tr!("pointer.momentum_title"),
-                        Icon::empty().path("action-icons/mouse.svg"),
-                        momentum_panel.clone().into_any_element(),
+                h_flex()
+                    .w_full()
+                    .items_start()
+                    .gap_4()
+                    .flex_wrap()
+                    .child(
+                        column()
+                            .child(PanelCard::new(
+                                tr!("device.pointer_tuning"),
+                                Icon::empty().path("action-icons/gauge.svg"),
+                                panels.dpi_panel.clone().into_any_element(),
+                            ))
+                            .child(PanelCard::new(
+                                tr!("pointer.smartshift"),
+                                Icon::empty().path("action-icons/refresh-cw.svg"),
+                                panels.smartshift_panel.clone().into_any_element(),
+                            )),
+                    )
+                    .child(
+                        column()
+                            .child(scrolling_card(panels.thumb_wheel_panel, pal, cx))
+                            .children(onboard_card(pal, cx)),
                     ),
-                ),
-            ),
+            )
+            .child(PanelCard::new(
+                tr!("pointer.momentum_title"),
+                Icon::empty().path("action-icons/chevrons-down.svg"),
+                panels.momentum_panel.clone().into_any_element(),
+            )),
     )
 }
 
@@ -514,23 +502,20 @@ fn onboard_card(pal: Palette, cx: &mut Context<AppView>) -> Option<impl IntoElem
         OnboardMemory::Off,
         tr!("pointer.onboard_openlogi").to_string(),
     );
-    Some(
-        PanelCard::new(
-            tr!("pointer.onboard_memory"),
-            Icon::empty().path("action-icons/mouse.svg"),
-            v_flex().gap_4().child(setting_row(
-                tr!("pointer.onboard_active"),
-                memory_description,
-                onboard_memory_control(
-                    memory,
-                    std::iter::once(openlogi).chain(profiles).collect(),
-                    cx,
-                ),
-                pal,
-            )),
-        )
-        .fill(),
-    )
+    Some(PanelCard::new(
+        tr!("pointer.onboard_memory"),
+        Icon::empty().path("action-icons/mouse.svg"),
+        v_flex().gap_4().child(setting_row(
+            tr!("pointer.onboard_active"),
+            memory_description,
+            onboard_memory_control(
+                memory,
+                std::iter::once(openlogi).chain(profiles).collect(),
+                cx,
+            ),
+            pal,
+        )),
+    ))
 }
 
 fn setting_row(
@@ -588,18 +573,6 @@ fn onboard_memory_control(
         })
 }
 
-fn pointer_grid_card(card: impl IntoElement) -> impl IntoElement {
-    // At 100%, two cards plus one 16 px gap fit exactly inside the 720 px
-    // window minimum after this tab's 20 px side insets, while still leaving a
-    // usable slider: 332·2 + 16 + 20·2 = 720. In rems, the whole relationship
-    // scales together.
-    div()
-        .min_w(POINTER_CARD_MIN_W)
-        .flex_1()
-        .h_full()
-        .child(card)
-}
-
 /// What the scrolling card shows for the selected device — `Default` is the
 /// no-device (or unreadable-state) blank.
 #[derive(Default)]
@@ -644,10 +617,15 @@ fn inversion_description(supported: bool, is_software: bool) -> gpui::SharedStri
     }
 }
 
-/// Scrolling card: per-device inversion, wheel-resolution and smooth-wheel controls.
+/// Scrolling card: per-device inversion, wheel-resolution and smooth-wheel
+/// controls, then the thumb wheel's sensitivity.
 /// Pure config — no hardware read — so it is a plain settings block rather than
 /// an `Entity` panel like DPI / SmartShift.
-fn scrolling_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {
+fn scrolling_card(
+    thumb_wheel: &gpui::Entity<ThumbWheelPanel>,
+    pal: Palette,
+    cx: &mut Context<AppView>,
+) -> impl IntoElement {
     let ScrollingFacts {
         inverted,
         inversion_supported,
@@ -739,10 +717,14 @@ fn scrolling_card(pal: Palette, cx: &mut Context<AppView>) -> impl IntoElement {
         tr!("pointer.scrolling"),
         Icon::empty().path("action-icons/mouse.svg"),
         v_flex()
-            .gap_4()
-            .child(inversion_row)
-            .child(resolution_row)
-            .child(smooth_wheel_row(pal, smooth_wheel, hires)),
+            .child(
+                v_flex()
+                    .gap_4()
+                    .child(inversion_row)
+                    .child(resolution_row)
+                    .child(smooth_wheel_row(pal, smooth_wheel, hires)),
+            )
+            .child(thumb_wheel.clone()),
     )
 }
 
