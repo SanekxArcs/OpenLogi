@@ -14,8 +14,8 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window,
-    div, px, relative,
+    App, Context, IntoElement, ParentElement, Rems, Render, SharedString, Styled, Subscription,
+    Window, div, px, relative, rems,
 };
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::dialog::DialogButtonProps;
@@ -29,6 +29,10 @@ use crate::ui::commit_slider::{CommitSlider, SliderRange};
 use crate::ui::components::{Toggle, control_button, toggle_row};
 use crate::ui::slider_row::SliderRow;
 use crate::ui::theme::{self, Palette, Typography as _};
+
+/// The narrowest a slider cell gets before the sliders stack one per row:
+/// the Pointer tab's column minimum.
+const SLIDER_CELL_MIN_W: Rems = rems(25.);
 
 /// Stops on every setting's slider.
 const STOPS: usize = 7;
@@ -262,8 +266,8 @@ impl MomentumPanel {
         }
     }
 
-    /// The settings shown while momentum scrolling is on: the wheel's notch
-    /// distance, then the glide's.
+    /// The settings shown while momentum scrolling is on: the glide's shape,
+    /// then its four sliders.
     fn settings(
         &mut self,
         pal: Palette,
@@ -279,47 +283,53 @@ impl MomentumPanel {
             repeat_boost: self.repeat_boost.shown(&momentum, window, cx),
             ..momentum
         };
+        let cell = |row: SliderRow| div().min_w(SLIDER_CELL_MIN_W).flex_1().child(row);
         v_flex()
             .gap_4()
             .child(divider(pal))
-            .child(slider_row(
-                pal,
-                tr!("pointer.momentum_pixels_per_notch"),
-                tr!("pointer.momentum_pixels_per_notch_description"),
-                &self.pixels_per_notch,
-                shown.pixels_per_notch,
-            ))
             .child(glide_shape_picker(
                 self.scope,
                 momentum.glide_shape,
                 &shown.params(),
                 pal,
             ))
-            .child(slider_row(
-                pal,
-                tr!("pointer.momentum_max_glide_speed"),
-                tr!("pointer.momentum_max_glide_speed_description"),
-                &self.max_glide_speed,
-                shown.max_glide_speed,
-            ))
-            .child(slider_row(
-                pal,
-                tr!("pointer.momentum_glide_length"),
-                tr!("pointer.momentum_glide_length_description"),
-                &self.glide_length,
-                shown.glide_ms,
-            ))
-            .child(slider_row(
-                pal,
-                tr!("pointer.momentum_repeat_boost"),
-                tr!("pointer.momentum_repeat_boost_description"),
-                &self.repeat_boost,
-                shown.repeat_boost,
-            ))
+            // Two to a row where the card is wide enough, so a slider is no
+            // longer than the ones in the columns above it.
             .child(
                 h_flex()
-                    .justify_end()
-                    .child(reset_button(self.scope, momentum)),
+                    .w_full()
+                    .flex_wrap()
+                    .items_start()
+                    .gap_x_6()
+                    .gap_y_4()
+                    .child(cell(slider_row(
+                        pal,
+                        tr!("pointer.momentum_pixels_per_notch"),
+                        tr!("pointer.momentum_pixels_per_notch_description"),
+                        &self.pixels_per_notch,
+                        shown.pixels_per_notch,
+                    )))
+                    .child(cell(slider_row(
+                        pal,
+                        tr!("pointer.momentum_max_glide_speed"),
+                        tr!("pointer.momentum_max_glide_speed_description"),
+                        &self.max_glide_speed,
+                        shown.max_glide_speed,
+                    )))
+                    .child(cell(slider_row(
+                        pal,
+                        tr!("pointer.momentum_glide_length"),
+                        tr!("pointer.momentum_glide_length_description"),
+                        &self.glide_length,
+                        shown.glide_ms,
+                    )))
+                    .child(cell(slider_row(
+                        pal,
+                        tr!("pointer.momentum_repeat_boost"),
+                        tr!("pointer.momentum_repeat_boost_description"),
+                        &self.repeat_boost,
+                        shown.repeat_boost,
+                    ))),
             )
     }
 }
@@ -347,7 +357,12 @@ impl Render for MomentumPanel {
         v_flex()
             .gap_4()
             .w_full()
-            .child(scope_line(scope, shown, pal))
+            .child(scope_line(
+                scope,
+                shown,
+                momentum.enabled.then(|| reset_button(scope, momentum)),
+                pal,
+            ))
             .child(toggle_row(
                 "momentum-scrolling-row",
                 pal,
@@ -378,42 +393,59 @@ impl Render for MomentumPanel {
     }
 }
 
-/// Where the panel's settings come from. On a mouse's tab: whether the mouse
-/// has its own, with a button back to Settings → General's, or follows
-/// them. In Settings → General: how many mice have their own.
-fn scope_line(scope: MomentumScope, shown: Snapshot, pal: Palette) -> impl IntoElement {
-    let caption = |text: SharedString| div().text_caption().text_color(pal.text_muted).child(text);
-    match scope {
+/// Where the panel's settings come from, with the buttons that put them back:
+/// on a mouse's tab, whether the mouse has its own, with a button back to
+/// Settings → General's, or follows them; in Settings → General, how many
+/// mice have their own. `reset`, while the glide is on, sits at the end.
+fn scope_line(
+    scope: MomentumScope,
+    shown: Snapshot,
+    reset: Option<impl IntoElement>,
+    pal: Palette,
+) -> impl IntoElement {
+    let caption = match scope {
         MomentumScope::SelectedDevice if shown.has_override => {
-            let custom = if shown.general.enabled {
+            if shown.general.enabled {
                 tr!("pointer.momentum_custom_general_on")
             } else {
                 tr!("pointer.momentum_custom_general_off")
-            };
+            }
+        }
+        MomentumScope::SelectedDevice => tr!("pointer.momentum_follows_general"),
+        MomentumScope::General => {
+            tr!("pointer.momentum_override_count", count => shown.override_count)
+        }
+    };
+    let use_general = (scope == MomentumScope::SelectedDevice && shown.has_override).then(|| {
+        control_button("momentum-use-general")
+            .outline()
+            .label(tr!("pointer.momentum_use_general"))
+            .on_click(|_, _, cx| {
+                AppState::apply(cx, |state| {
+                    let general = state.app_settings().momentum_scrolling;
+                    state.commit_current_momentum_scrolling(general)
+                });
+            })
+    });
+    h_flex()
+        .gap_4()
+        .items_center()
+        .justify_between()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_caption()
+                .text_color(pal.text_muted)
+                .child(caption),
+        )
+        .child(
             h_flex()
+                .flex_shrink_0()
                 .gap_2()
-                .items_center()
-                .justify_between()
-                .child(caption(custom))
-                .child(
-                    control_button("momentum-use-general")
-                        .outline()
-                        .label(tr!("pointer.momentum_use_general"))
-                        .on_click(|_, _, cx| {
-                            AppState::apply(cx, |state| {
-                                let general = state.app_settings().momentum_scrolling;
-                                state.commit_current_momentum_scrolling(general)
-                            });
-                        }),
-                )
-        }
-        MomentumScope::SelectedDevice => {
-            h_flex().child(caption(tr!("pointer.momentum_follows_general")))
-        }
-        MomentumScope::General => h_flex().child(caption(
-            tr!("pointer.momentum_override_count", count => shown.override_count),
-        )),
-    }
+                .children(use_general)
+                .children(reset),
+        )
 }
 
 /// Turning the glide on while this mouse's Smooth wheel is off: ask to turn
@@ -509,7 +541,7 @@ fn stop_marks(pal: Palette) -> impl IntoElement {
                 .w(px(2.))
                 .h_full()
                 .rounded_full()
-                .bg(pal.text_muted.opacity(0.6))
+                .bg(pal.text_muted.opacity(0.4))
         }))
 }
 

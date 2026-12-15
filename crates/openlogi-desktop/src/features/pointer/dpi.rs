@@ -231,8 +231,8 @@ impl DpiPanel {
                     .items_center()
                     .child(
                         div()
-                            .text_caption()
-                            .text_color(pal.text_muted)
+                            .text_body()
+                            .text_color(pal.text_primary)
                             .mr_1()
                             .child(tr!("common.presets")),
                     )
