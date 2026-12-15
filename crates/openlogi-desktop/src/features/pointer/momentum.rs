@@ -354,9 +354,10 @@ impl Render for MomentumPanel {
         let settings = momentum
             .enabled
             .then(|| self.settings(pal, momentum, window, cx));
-        v_flex()
-            .gap_4()
-            .w_full()
+        // The switch and the lines about it as one group, closer to each
+        // other than to the settings under the hairline.
+        let head = v_flex()
+            .gap_2()
             .child(toggle_row(
                 "momentum-scrolling-row",
                 pal,
@@ -393,8 +394,8 @@ impl Render for MomentumPanel {
                             .child(tr!("pointer.momentum_needs_smooth_wheel")),
                     )
                 },
-            )
-            .children(settings)
+            );
+        v_flex().gap_4().w_full().child(head).children(settings)
     }
 }
 

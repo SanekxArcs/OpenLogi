@@ -2,8 +2,7 @@
 //! drawing its glide's speed over time with the curve the agent glides by
 //! ([`GlideCurve`]). The curves follow the other glide settings — a faster
 //! max speed or a longer notch raises their top, a longer glide stretches
-//! them, a repeat speed-up shows as a faint, higher copy — with every effect
-//! exaggerated so a change is plain to see.
+//! them — with every effect exaggerated so a change is plain to see.
 
 use std::time::Duration;
 
@@ -25,14 +24,13 @@ const SAMPLES: u16 = 48;
 /// Height of a tile's plot.
 const PLOT_HEIGHT: f32 = 64.0;
 
-/// One tile's curve as fractions of its plot: how high it starts, how far
-/// right it runs before it stops, and how high a repeated spin starts.
+/// One tile's curve as fractions of its plot: how high it starts and how far
+/// right it runs before it stops.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct CurveGeometry {
     shape: GlideShape,
     top: f32,
     width: f32,
-    repeat_top: Option<f32>,
 }
 
 /// Where `value`, already inside `min..=max`, sits in that range, `0.0` to
@@ -77,13 +75,10 @@ fn geometry(shape: GlideShape, params: &MomentumParams) -> CurveGeometry {
             .as_secs_f64()
     };
     let width = duration(shape) / duration(GlideShape::Floaty) * (0.3 + 0.7 * stretch);
-    let boost = params.repeat_boost();
-    let repeat_top = (boost > 1.0).then(|| (top * (1.0 + 2.0 * (boost - 1.0))).min(1.0) as f32);
     CurveGeometry {
         shape,
         top: top as f32,
         width: width as f32,
-        repeat_top,
     }
 }
 
@@ -119,7 +114,6 @@ fn paint_curve(
     geometry: CurveGeometry,
     color: Hsla,
     axis: Hsla,
-    ghost: Hsla,
     window: &mut Window,
 ) {
     let inset = px(4.);
@@ -136,11 +130,6 @@ fn paint_curve(
     floor.line_to(point(plot.origin.x + plot.size.width, baseline));
     if let Ok(floor) = floor.build() {
         window.paint_path(floor, axis);
-    }
-    if let Some(repeat_top) = geometry.repeat_top
-        && let Ok(ghost_path) = curve_path(plot, geometry.shape, repeat_top, geometry.width).build()
-    {
-        window.paint_path(ghost_path, ghost);
     }
     if let Ok(path) = curve_path(plot, geometry.shape, geometry.top, geometry.width).build() {
         window.paint_path(path, color);
@@ -201,16 +190,7 @@ fn tile(
             canvas(
                 |_, _, _| (),
                 move |bounds, (), window, _| {
-                    // The repeat copy is one muted tone on every tile, the
-                    // selected one too, so it reads as a reference line.
-                    paint_curve(
-                        bounds,
-                        geometry,
-                        color,
-                        pal.border,
-                        pal.text_muted.opacity(0.5),
-                        window,
-                    );
+                    paint_curve(bounds, geometry, color, pal.border, window);
                 },
             )
             .size_full(),
@@ -299,15 +279,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_repeat_speed_up_shows_a_higher_copy_and_off_shows_none() {
-        let off = geometry(GlideShape::Smooth, &params(|m| m.repeat_boost = 100));
-        assert_eq!(off.repeat_top, None);
-        let on = geometry(GlideShape::Smooth, &params(|_| {}));
-        let repeat_top = on.repeat_top.expect("a repeat curve");
-        assert!(repeat_top > on.top && repeat_top <= 1.0);
-    }
-
     /// A hand-edited config outside the ranges draws like its nearest
     /// in-range value: core clamps it once, the graph never does.
     #[test]
@@ -322,6 +293,5 @@ mod tests {
             }),
         );
         assert!((0.0..=1.0).contains(&wild.top) && (0.0..=1.0).contains(&wild.width));
-        assert!(wild.repeat_top.is_some_and(|top| top <= 1.0));
     }
 }
