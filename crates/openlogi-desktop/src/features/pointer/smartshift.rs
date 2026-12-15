@@ -186,9 +186,10 @@ impl SmartShiftPanel {
             .gap_4()
             .w_full()
             .child(mode_row)
+            // Above the sensitivity it turns off, so the cause comes first.
+            .child(permanent_row)
             .child(sensitivity_row)
             .children(torque_row)
-            .child(permanent_row)
     }
 }
 

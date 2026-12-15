@@ -112,7 +112,8 @@ impl MomentumSetting {
             Self::MaxGlideSpeed => format!("{value} px/s"),
             Self::GlideLength => format!("{value} ms"),
             Self::RepeatBoost if value <= 100 => tr!("common.off").to_string(),
-            Self::RepeatBoost => format!("×{}", f64::from(value) / 100.0),
+            // A suffix, as the captions write "up to 3×".
+            Self::RepeatBoost => format!("{}×", f64::from(value) / 100.0),
         }
     }
 }
@@ -288,7 +289,6 @@ impl MomentumPanel {
                 &self.pixels_per_notch,
                 shown.pixels_per_notch,
             ))
-            .child(divider(pal))
             .child(glide_shape_picker(
                 self.scope,
                 momentum.glide_shape,
@@ -324,9 +324,8 @@ impl MomentumPanel {
     }
 }
 
-/// The hairline between the card's groups: the switch, the wheel's notch
-/// distance, the glide. Each group's first row names it, so no heading
-/// repeats that.
+/// The hairline between the switch and where its settings come from, above,
+/// and the settings it turns on, below.
 fn divider(pal: Palette) -> impl IntoElement {
     div().h(px(1.)).w_full().bg(pal.border)
 }
@@ -348,6 +347,7 @@ impl Render for MomentumPanel {
         v_flex()
             .gap_4()
             .w_full()
+            .child(scope_line(scope, shown, pal))
             .child(toggle_row(
                 "momentum-scrolling-row",
                 pal,
@@ -363,7 +363,6 @@ impl Render for MomentumPanel {
                         }
                     }),
             ))
-            .child(scope_line(scope, shown, pal))
             .when(
                 on_device && momentum.enabled && !shown.smooth_wheel,
                 |this| {
@@ -484,7 +483,6 @@ fn slider_row(
     SliderRow::new(
         label,
         v_flex()
-            .gap_1()
             .child(Slider::new(setting.slider.slider()).horizontal())
             .child(stop_marks(pal)),
     )
@@ -501,7 +499,7 @@ fn stop_marks(pal: Palette) -> impl IntoElement {
     div()
         .relative()
         .w_full()
-        .h(px(6.))
+        .h(px(4.))
         .children((0..=LAST_STOP).map(|stop| {
             div()
                 .absolute()

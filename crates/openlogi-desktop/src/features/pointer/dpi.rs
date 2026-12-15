@@ -237,7 +237,7 @@ impl DpiPanel {
                             .child(tr!("common.presets")),
                     )
                     .children(preset_chips)
-                    .child(add_preset_chip()),
+                    .child(add_preset_chip(snapshot.dpi)),
             )
             .into_any_element()
     }
@@ -391,9 +391,10 @@ fn preset_chip(idx: usize, value: Dpi, active: bool, presets: &[Dpi]) -> impl In
 }
 
 /// "+" chip that snapshots `AppState.dpi` as a new preset.
-fn add_preset_chip() -> impl IntoElement {
+fn add_preset_chip(dpi: Dpi) -> impl IntoElement {
     control_button("dpi-preset-add")
         .outline()
+        .tooltip(tr!("pointer.add_dpi_preset_tooltip", dpi => dpi))
         .icon(IconName::Plus)
         .label(tr!("common.add"))
         .on_click(|_event, _window, cx| {

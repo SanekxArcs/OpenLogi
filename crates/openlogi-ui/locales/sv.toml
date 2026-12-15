@@ -318,6 +318,7 @@ vertical_scroll_sensitivity_description = "Justera mushjulets rullningsavstånd 
 thumb_wheel_sensitivity = "Tumhjulskänslighet"
 thumbwheel_sensitivity_description = "Anpassar tumhjulets horisontella rullningshastighet och hur lätt anpassade hjulåtgärder utlöses."
 dpi_step = "Steg %{step}"
+add_dpi_preset_tooltip = "Save %{dpi} DPI as a preset"
 dpi_range_device_offline = "Anslut enheten igen för att läsa dess DPI-intervall."
 loading_device_dpi_range = "Läser in enhetens DPI-intervall…"
 dpi_read_failed = "Kunde inte läsa DPI: %{message}"

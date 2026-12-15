@@ -318,6 +318,7 @@ vertical_scroll_sensitivity_description = "Налаштування відста
 thumb_wheel_sensitivity = "Чутливість бічного коліщатка"
 thumbwheel_sensitivity_description = "Змінює швидкість горизонтального прокручування бічним коліщатком і те, наскільки легко спрацьовують власні дії коліщатка."
 dpi_step = "Крок %{step}"
+add_dpi_preset_tooltip = "Зберегти %{dpi} DPI як пресет"
 dpi_range_device_offline = "Знову під'єднайте пристрій, щоб прочитати діапазон DPI."
 loading_device_dpi_range = "Завантаження діапазону DPI пристрою…"
 dpi_read_failed = "Не вдалося прочитати DPI: %{message}"

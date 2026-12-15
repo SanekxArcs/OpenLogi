@@ -58,7 +58,7 @@ mod easy_switch;
 /// one pixel at every interface scale, so keep a little slack for it below 100 %.
 const LIGHT_CONTROLS_W: Rems = rems(25.);
 const LIGHT_CONTROLS_MIN_W: Rems = rems(22.5);
-const POINTER_CARD_MIN_W: Rems = rems(20.75);
+const POINTER_CARD_MIN_W: Rems = rems(25.);
 
 /// Compact device identity bar. Section navigation belongs to the workspace
 /// rail below; pairing belongs to the Devices screen, so neither competes with
