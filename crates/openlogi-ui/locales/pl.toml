@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Zakręć ponownie, gdy strona wciąż się 
 momentum_reset = "Przywróć domyślne"
 momentum_general_description = "Domyślne dla każdej myszy z włączonym Płynnym kółkiem. Mysz może mieć własne ustawienia na karcie Wskaźnik."
 momentum_follows_general = "Ta mysz korzysta z Ustawienia › Ogólne."
-momentum_custom_general_on = "Ta mysz ma własne ustawienia. W Ustawienia › Ogólne ślizg jest włączony."
-momentum_custom_general_off = "Ta mysz ma własne ustawienia. W Ustawienia › Ogólne ślizg jest wyłączony."
+momentum_custom = "Ta mysz ma własne ustawienia."
 momentum_use_general = "Użyj ustawień ogólnych"
 momentum_override_count = "Myszy z własnymi ustawieniami: %{count}"
 

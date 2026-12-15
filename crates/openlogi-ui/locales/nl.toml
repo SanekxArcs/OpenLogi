@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Draai opnieuw aan het wiel terwijl de pagin
 momentum_reset = "Standaardwaarden herstellen"
 momentum_general_description = "De standaard voor elke muis met Vloeiend wiel aan. Een muis kan eigen instellingen hebben op het tabblad Aanwijzer."
 momentum_follows_general = "Deze muis volgt Instellingen › Algemeen."
-momentum_custom_general_on = "Deze muis heeft eigen instellingen. In Instellingen › Algemeen staat glijden aan."
-momentum_custom_general_off = "Deze muis heeft eigen instellingen. In Instellingen › Algemeen staat glijden uit."
+momentum_custom = "Deze muis heeft eigen instellingen."
 momentum_use_general = "Algemene instellingen gebruiken"
 momentum_override_count = "Muizen met eigen instellingen: %{count}"
 

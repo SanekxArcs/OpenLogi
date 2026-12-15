@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "ページが流れている間にもう一�
 momentum_reset = "デフォルトに戻す"
 momentum_general_description = "スムーズホイールがオンのすべてのマウスに適用される既定値です。マウスごとの設定は「ポインター」タブで変更できます。"
 momentum_follows_general = "このマウスは「設定 › 一般」に従います。"
-momentum_custom_general_on = "このマウスには独自の設定があります。「設定 › 一般」では慣性スクロールはオンです。"
-momentum_custom_general_off = "このマウスには独自の設定があります。「設定 › 一般」では慣性スクロールはオフです。"
+momentum_custom = "このマウスには独自の設定があります。"
 momentum_use_general = "一般の設定を使う"
 momentum_override_count = "独自の設定があるマウス: %{count}"
 

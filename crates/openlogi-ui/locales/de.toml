@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Gib dem Rad erneut Schwung, während die Se
 momentum_reset = "Auf Standard zurücksetzen"
 momentum_general_description = "Die Vorgabe für jede Maus mit eingeschaltetem weichem Mausrad. Eine Maus kann im Tab „Zeiger“ eigene Einstellungen haben."
 momentum_follows_general = "Diese Maus folgt Einstellungen › Allgemein."
-momentum_custom_general_on = "Diese Maus hat eigene Einstellungen. In Einstellungen › Allgemein ist das Gleiten an."
-momentum_custom_general_off = "Diese Maus hat eigene Einstellungen. In Einstellungen › Allgemein ist das Gleiten aus."
+momentum_custom = "Diese Maus hat eigene Einstellungen."
 momentum_use_general = "Allgemeine Einstellungen verwenden"
 momentum_override_count = "Mäuse mit eigenen Einstellungen: %{count}"
 

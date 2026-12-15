@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use gpui::{
-    Bounds, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, SharedString, Styled, Window,
-    canvas, div, point, px, rgb,
+    Bounds, Hsla, InteractiveElement as _, IntoElement, ParentElement, PathBuilder, Pixels,
+    SharedString, Styled, Window, canvas, div, point, prelude::FluentBuilder as _, px, rgb,
 };
 use gpui_kit::component::{Selectable as _, h_flex, v_flex};
 use openlogi_core::config::{GlideShape, MomentumParams, MomentumScrolling as M};
@@ -18,7 +18,7 @@ use openlogi_core::scroll::GlideCurve;
 use super::momentum::{MomentumScope, commit};
 use crate::ui::choice_card::ChoiceCard;
 use crate::ui::slider_row::SliderRow;
-use crate::ui::theme::{ACCENT_BLUE, Palette, Typography as _};
+use crate::ui::theme::{ACCENT_BLUE, FocusRingStyle as _, Palette, Typography as _};
 
 /// Points each curve is drawn through.
 const SAMPLES: u16 = 48;
@@ -188,9 +188,13 @@ fn tile(
     .min_w_0()
     .gap_2()
     .p_3()
-    .rounded(pal.card_radius)
+    .rounded(pal.control_radius)
     .border_1()
     .border_color(if selected { accent } else { pal.border })
+    .when(!selected, |tile| {
+        tile.hover(|h| h.border_color(pal.text_muted))
+    })
+    .focus_visible(move |style| style.focus_ring(pal))
     .cursor_pointer()
     .child(
         div().h(px(PLOT_HEIGHT)).w_full().child(

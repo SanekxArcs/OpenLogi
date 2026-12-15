@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Pyöräytä uudelleen sivun vielä liukuess
 momentum_reset = "Palauta oletukset"
 momentum_general_description = "Oletus jokaiselle hiirelle, jossa Tasainen rulla on käytössä. Hiirellä voi olla omat asetuksensa Osoitin-välilehdellä."
 momentum_follows_general = "Tämä hiiri noudattaa kohtaa Asetukset › Yleiset."
-momentum_custom_general_on = "Tällä hiirellä on omat asetukset. Kohdassa Asetukset › Yleiset liuku on käytössä."
-momentum_custom_general_off = "Tällä hiirellä on omat asetukset. Kohdassa Asetukset › Yleiset liuku ei ole käytössä."
+momentum_custom = "Tällä hiirellä on omat asetukset."
 momentum_use_general = "Käytä yleisiä asetuksia"
 momentum_override_count = "Hiiret, joilla on omat asetukset: %{count}"
 

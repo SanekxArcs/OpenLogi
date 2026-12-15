@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Sayfa hâlâ kayarken daha hızlı gitmek i
 momentum_reset = "Varsayılanlara sıfırla"
 momentum_general_description = "Yumuşak tekerleği açık olan her fare için varsayılan. Bir farenin İmleç sekmesinde kendi ayarları olabilir."
 momentum_follows_general = "Bu fare Ayarlar › Genel'i izler."
-momentum_custom_general_on = "Bu farenin kendi ayarları var. Ayarlar › Genel'de kayma açık."
-momentum_custom_general_off = "Bu farenin kendi ayarları var. Ayarlar › Genel'de kayma kapalı."
+momentum_custom = "Bu farenin kendi ayarları var."
 momentum_use_general = "Genel ayarları kullan"
 momentum_override_count = "Kendi ayarları olan fareler: %{count}"
 

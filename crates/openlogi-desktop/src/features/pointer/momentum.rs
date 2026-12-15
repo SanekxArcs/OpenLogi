@@ -219,8 +219,6 @@ pub(super) fn commit(
 struct Snapshot {
     /// The settings the panel edits.
     momentum: MomentumScrolling,
-    /// Settings → General's settings.
-    general: MomentumScrolling,
     /// Whether the selected mouse has its own settings.
     has_override: bool,
     /// How many saved mice have their own settings.
@@ -233,13 +231,11 @@ struct Snapshot {
 
 impl Snapshot {
     fn read(state: &AppState, scope: MomentumScope) -> Self {
-        let general = state.app_settings().momentum_scrolling;
         Self {
             momentum: match scope {
-                MomentumScope::General => general,
+                MomentumScope::General => state.app_settings().momentum_scrolling,
                 MomentumScope::SelectedDevice => state.current_momentum_scrolling(),
             },
-            general,
             has_override: state.current_has_momentum_override(),
             override_count: state.momentum_override_count(),
             smooth_wheel: state.current_smooth_wheel(),
@@ -283,7 +279,7 @@ impl MomentumPanel {
             repeat_boost: self.repeat_boost.shown(&momentum, window, cx),
             ..momentum
         };
-        let cell = |row: SliderRow| div().min_w(SLIDER_CELL_MIN_W).flex_1().child(row);
+        let cell = |row: SliderRow| v_flex().min_w(SLIDER_CELL_MIN_W).flex_1().child(row.fill());
         v_flex()
             .gap_4()
             .child(divider(pal))
@@ -299,7 +295,9 @@ impl MomentumPanel {
                 h_flex()
                     .w_full()
                     .flex_wrap()
-                    .items_start()
+                    // Cells in a row share its height, and each row fills its
+                    // cell, so the tracks stay level when a caption wraps.
+                    .items_stretch()
                     // The gutter between the cards above plus both cards'
                     // padding, so these columns line up with their content.
                     .gap_x(rems(1. + 2. * CARD_PAD.rems().0))
@@ -411,13 +409,7 @@ fn scope_line(
     pal: Palette,
 ) -> impl IntoElement {
     let caption = match scope {
-        MomentumScope::SelectedDevice if shown.has_override => {
-            if shown.general.enabled {
-                tr!("pointer.momentum_custom_general_on")
-            } else {
-                tr!("pointer.momentum_custom_general_off")
-            }
-        }
+        MomentumScope::SelectedDevice if shown.has_override => tr!("pointer.momentum_custom"),
         MomentumScope::SelectedDevice => tr!("pointer.momentum_follows_general"),
         MomentumScope::General => {
             tr!("pointer.momentum_override_count", count => shown.override_count)

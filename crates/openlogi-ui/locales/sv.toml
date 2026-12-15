@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Snurra hjulet igen medan sidan fortfarande 
 momentum_reset = "Återställ till standard"
 momentum_general_description = "Standard för varje mus med Mjukt hjul på. En mus kan ha egna inställningar på fliken Pekare."
 momentum_follows_general = "Den här musen följer Inställningar › Allmänt."
-momentum_custom_general_on = "Den här musen har egna inställningar. I Inställningar › Allmänt är glidning på."
-momentum_custom_general_off = "Den här musen har egna inställningar. I Inställningar › Allmänt är glidning av."
+momentum_custom = "Den här musen har egna inställningar."
 momentum_use_general = "Använd allmänna inställningar"
 momentum_override_count = "Möss med egna inställningar: %{count}"
 

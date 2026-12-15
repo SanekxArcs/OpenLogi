@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Spin again while the page still glides to g
 momentum_reset = "Reset to defaults"
 momentum_general_description = "The default for every mouse whose Smooth wheel is on. A mouse can have its own settings on its Pointer tab."
 momentum_follows_general = "This mouse follows Settings › General."
-momentum_custom_general_on = "This mouse has its own settings. In Settings › General, the glide is on."
-momentum_custom_general_off = "This mouse has its own settings. In Settings › General, the glide is off."
+momentum_custom = "This mouse has its own settings."
 momentum_use_general = "Use General settings"
 momentum_override_count = "Mice with their own settings: %{count}"
 

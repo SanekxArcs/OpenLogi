@@ -39,6 +39,7 @@ pub(crate) struct SliderRow {
     hint: Option<AnyElement>,
     disabled: bool,
     compact: bool,
+    fill: bool,
 }
 
 impl SliderRow {
@@ -58,7 +59,17 @@ impl SliderRow {
             hint: None,
             disabled: false,
             compact: false,
+            fill: false,
         }
+    }
+
+    /// Grow to the parent's height with the label and description on top and
+    /// the control at the bottom, so rows side by side keep their tracks level
+    /// when one description wraps to more lines than its neighbour's.
+    #[must_use]
+    pub(crate) fn fill(mut self) -> Self {
+        self.fill = true;
+        self
     }
 
     /// Show `value` at the end of the label line, right-aligned in tabular
@@ -181,11 +192,14 @@ impl RenderOnce for SliderRow {
                 )
                 .child(number)
         });
+        let fill = self.fill;
         v_flex()
             .w_full()
+            .when(fill, |row| row.flex_grow(1.))
             .gap_2()
             .child(
                 v_flex()
+                    .when(fill, |header| header.flex_grow(1.))
                     .child(
                         // Top-aligned rather than on the baseline: a label that
                         // wraps keeps the value on its first line.

@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Snurr hjulet igjen mens siden fortsatt glir
 momentum_reset = "Tilbakestill til standard"
 momentum_general_description = "Standarden for alle mus med Jevnt hjul på. En mus kan ha egne innstillinger i fanen Peker."
 momentum_follows_general = "Denne musen følger Innstillinger › Generelt."
-momentum_custom_general_on = "Denne musen har egne innstillinger. I Innstillinger › Generelt er gliding på."
-momentum_custom_general_off = "Denne musen har egne innstillinger. I Innstillinger › Generelt er gliding av."
+momentum_custom = "Denne musen har egne innstillinger."
 momentum_use_general = "Bruk generelle innstillinger"
 momentum_override_count = "Mus med egne innstillinger: %{count}"
 

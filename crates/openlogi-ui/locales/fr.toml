@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Donnez une nouvelle impulsion pendant que l
 momentum_reset = "Réinitialiser les valeurs par défaut"
 momentum_general_description = "La valeur par défaut pour chaque souris dont la Molette fluide est activée. Une souris peut avoir ses propres réglages dans l’onglet Pointeur."
 momentum_follows_general = "Cette souris suit Réglages › Général."
-momentum_custom_general_on = "Cette souris a ses propres réglages. Dans Réglages › Général, le glissement est activé."
-momentum_custom_general_off = "Cette souris a ses propres réglages. Dans Réglages › Général, le glissement est désactivé."
+momentum_custom = "Cette souris a ses propres réglages."
 momentum_use_general = "Utiliser les réglages généraux"
 momentum_override_count = "Souris avec leurs propres réglages : %{count}"
 

@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Gire novamente enquanto a página ainda des
 momentum_reset = "Repor predefinições"
 momentum_general_description = "A predefinição para todos os ratos com a Roda suave ativada. Um rato pode ter definições próprias no separador Ponteiro."
 momentum_follows_general = "Este rato segue Definições › Geral."
-momentum_custom_general_on = "Este rato tem definições próprias. Em Definições › Geral, o deslize está ativado."
-momentum_custom_general_off = "Este rato tem definições próprias. Em Definições › Geral, o deslize está desativado."
+momentum_custom = "Este rato tem definições próprias."
 momentum_use_general = "Usar definições gerais"
 momentum_override_count = "Ratos com definições próprias: %{count}"
 

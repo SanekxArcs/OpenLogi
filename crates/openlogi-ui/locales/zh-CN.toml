@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "在页面仍在滑动时再次拨动，最�
 momentum_reset = "恢复默认值"
 momentum_general_description = "开启「平滑滚轮」的鼠标默认使用这些设置。每只鼠标可以在「指针」标签页单独设置。"
 momentum_follows_general = "这只鼠标使用「设置 › 通用」中的设置。"
-momentum_custom_general_on = "这只鼠标有单独的设置。「设置 › 通用」中惯性滑动为开启。"
-momentum_custom_general_off = "这只鼠标有单独的设置。「设置 › 通用」中惯性滑动为关闭。"
+momentum_custom = "这只鼠标有单独的设置。"
 momentum_use_general = "使用通用设置"
 momentum_override_count = "单独设置的鼠标：%{count} 只"
 

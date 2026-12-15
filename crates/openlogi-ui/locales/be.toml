@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Крутаніце кола зноў, па�
 momentum_reset = "Скінуць да прадвызначаных"
 momentum_general_description = "Прадвызначана для кожнай мышы з уключаным Плаўным колам. Мыш можа мець свае налады на ўкладцы «Указальнік»."
 momentum_follows_general = "Гэтая мыш выкарыстоўвае Налады › Агульныя."
-momentum_custom_general_on = "У гэтай мышы свае налады. У Наладах › Агульныя слізганне ўключана."
-momentum_custom_general_off = "У гэтай мышы свае налады. У Наладах › Агульныя слізганне выключана."
+momentum_custom = "У гэтай мышы свае налады."
 momentum_use_general = "Выкарыстоўваць агульныя налады"
 momentum_override_count = "Мышы з уласнымі наладамі: %{count}"
 

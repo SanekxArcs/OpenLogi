@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "페이지가 아직 미끄러지는 동안 
 momentum_reset = "기본값으로 재설정"
 momentum_general_description = "부드러운 휠이 켜진 모든 마우스의 기본값입니다. 마우스별 설정은 포인터 탭에서 할 수 있습니다."
 momentum_follows_general = "이 마우스는 설정 › 일반을 따릅니다."
-momentum_custom_general_on = "이 마우스에는 자체 설정이 있습니다. 설정 › 일반에서는 관성 스크롤이 켜져 있습니다."
-momentum_custom_general_off = "이 마우스에는 자체 설정이 있습니다. 설정 › 일반에서는 관성 스크롤이 꺼져 있습니다."
+momentum_custom = "이 마우스에는 자체 설정이 있습니다."
 momentum_use_general = "일반 설정 사용"
 momentum_override_count = "자체 설정이 있는 마우스: %{count}"
 

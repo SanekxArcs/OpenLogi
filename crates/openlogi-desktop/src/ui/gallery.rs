@@ -545,6 +545,30 @@ impl ComponentGallery {
                          matches the switches beside it.",
                     )
                     .compact(),
+                )
+                .child(
+                    // Side by side, filled: the tracks stay level although
+                    // one description wraps and the other does not.
+                    h_flex()
+                        .items_stretch()
+                        .gap_4()
+                        .child(
+                            v_flex().flex_1().child(
+                                SliderRow::new("Filled", disabled_track(pal))
+                                    .description(
+                                        "A longer description that wraps onto a second line \
+                                         beside its shorter neighbour.",
+                                    )
+                                    .fill(),
+                            ),
+                        )
+                        .child(
+                            v_flex().flex_1().child(
+                                SliderRow::new("Neighbour", disabled_track(pal))
+                                    .description("One line.")
+                                    .fill(),
+                            ),
+                        ),
                 ),
             pal,
         )

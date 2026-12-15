@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Gira di nuovo la rotellina mentre la pagina
 momentum_reset = "Ripristina i valori predefiniti"
 momentum_general_description = "Il valore predefinito per ogni mouse con la Rotellina fluida attiva. Un mouse può avere impostazioni proprie nella scheda Puntatore."
 momentum_follows_general = "Questo mouse segue Impostazioni › Generale."
-momentum_custom_general_on = "Questo mouse ha impostazioni proprie. In Impostazioni › Generale lo scivolamento è attivo."
-momentum_custom_general_off = "Questo mouse ha impostazioni proprie. In Impostazioni › Generale lo scivolamento è disattivato."
+momentum_custom = "Questo mouse ha impostazioni proprie."
 momentum_use_general = "Usa le impostazioni generali"
 momentum_override_count = "Mouse con impostazioni proprie: %{count}"
 

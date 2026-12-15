@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Vuelve a girar la rueda mientras la página
 momentum_reset = "Restablecer valores predeterminados"
 momentum_general_description = "El valor predeterminado para cada ratón con la Rueda suave activada. Un ratón puede tener sus propios ajustes en la pestaña Puntero."
 momentum_follows_general = "Este ratón sigue Ajustes › General."
-momentum_custom_general_on = "Este ratón tiene sus propios ajustes. En Ajustes › General, el deslizamiento está activado."
-momentum_custom_general_off = "Este ratón tiene sus propios ajustes. En Ajustes › General, el deslizamiento está desactivado."
+momentum_custom = "Este ratón tiene sus propios ajustes."
 momentum_use_general = "Usar ajustes generales"
 momentum_override_count = "Ratones con ajustes propios: %{count}"
 

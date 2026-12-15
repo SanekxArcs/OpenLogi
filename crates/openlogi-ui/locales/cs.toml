@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Švihněte znovu, dokud stránka ještě kl
 momentum_reset = "Obnovit výchozí nastavení"
 momentum_general_description = "Výchozí pro každou myš se zapnutým Plynulým kolečkem. Myš může mít vlastní nastavení na kartě Ukazatel."
 momentum_follows_general = "Tato myš používá Nastavení › Obecné."
-momentum_custom_general_on = "Tato myš má vlastní nastavení. V Nastavení › Obecné je klouzání zapnuté."
-momentum_custom_general_off = "Tato myš má vlastní nastavení. V Nastavení › Obecné je klouzání vypnuté."
+momentum_custom = "Tato myš má vlastní nastavení."
 momentum_use_general = "Použít obecná nastavení"
 momentum_override_count = "Myši s vlastním nastavením: %{count}"
 

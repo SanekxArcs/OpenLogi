@@ -400,8 +400,7 @@ momentum_repeat_boost_description = "Gire de novo enquanto a página ainda desli
 momentum_reset = "Restaurar padrões"
 momentum_general_description = "O padrão para todo mouse com a Roda suave ativada. Um mouse pode ter ajustes próprios na aba Ponteiro."
 momentum_follows_general = "Este mouse segue Ajustes › Geral."
-momentum_custom_general_on = "Este mouse tem ajustes próprios. Em Ajustes › Geral, o deslizamento está ativado."
-momentum_custom_general_off = "Este mouse tem ajustes próprios. Em Ajustes › Geral, o deslizamento está desativado."
+momentum_custom = "Este mouse tem ajustes próprios."
 momentum_use_general = "Usar ajustes gerais"
 momentum_override_count = "Mouses com ajustes próprios: %{count}"
 
