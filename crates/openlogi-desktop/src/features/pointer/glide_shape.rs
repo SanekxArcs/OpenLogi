@@ -116,13 +116,13 @@ fn paint_curve(
     axis: Hsla,
     window: &mut Window,
 ) {
+    // Inset top and bottom only, so the 2 px stroke is not cut at the plot's
+    // top and baseline; the sides span the tile's content box, in line with
+    // the name and hint under the plot.
     let inset = px(4.);
     let plot = Bounds {
-        origin: point(bounds.origin.x + inset, bounds.origin.y + inset),
-        size: gpui::size(
-            bounds.size.width - inset * 2.,
-            bounds.size.height - inset * 2.,
-        ),
+        origin: point(bounds.origin.x, bounds.origin.y + inset),
+        size: gpui::size(bounds.size.width, bounds.size.height - inset * 2.),
     };
     let baseline = plot.origin.y + plot.size.height;
     let mut floor = PathBuilder::stroke(px(1.));
