@@ -745,6 +745,43 @@ fn variant_display_name_override(catalog_name: &str, codename: Option<&str>) -> 
     depot_sibling_name(catalog_name, codename)
         .map(str::to_owned)
         .or_else(|| qualifier_free_name(catalog_name, codename))
+        .or_else(|| edition_name(catalog_name, codename))
+}
+
+/// The firmware word that closes an edition suffix (`Special Edition`).
+const EDITION_WORD: &str = "edition";
+
+/// The catalog name plus the edition the firmware name appends to it: a
+/// colour-variant edition shares its base model's depot and catalog
+/// `displayName`, and only the firmware tells them apart (an MX Master 4
+/// Special Edition reports `MX Master 4 Special Edition` against the
+/// catalog's `MX Master 4`). The firmware's model words must spell the whole
+/// catalog name and then continue with words ending in `Edition`. Keeps the
+/// catalog's spelling for the model and the firmware's for the edition.
+fn edition_name(catalog_name: &str, codename: &str) -> Option<String> {
+    let mut firmware_words = codename_model_words(codename);
+    let mut name = String::with_capacity(codename.len());
+    for catalog_word in catalog_name.split_whitespace() {
+        if !firmware_words.next()?.eq_ignore_ascii_case(catalog_word) {
+            return None;
+        }
+        if !name.is_empty() {
+            name.push(' ');
+        }
+        name.push_str(catalog_word);
+    }
+    let edition: Vec<&str> = firmware_words.collect();
+    let ends_in_edition = edition
+        .last()
+        .is_some_and(|word| word.eq_ignore_ascii_case(EDITION_WORD));
+    if name.is_empty() || !ends_in_edition {
+        return None;
+    }
+    for word in edition {
+        name.push(' ');
+        name.push_str(word);
+    }
+    Some(name)
 }
 
 /// The firmware name's words, minus [`GENERIC_CODENAME_WORDS`].

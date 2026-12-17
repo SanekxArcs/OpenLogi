@@ -802,6 +802,29 @@ fn variant_display_name_preserves_matching_and_whitespace_rules() {
         ("G513", None, None),
         ("G915", Some("G512 RGB MECHANICAL GAMING KEYBOARD"), None),
         ("G512", Some("G512 RGB MECHANICAL GAMING KEYBOARD"), None),
+        // A colour-variant edition sharing its base model's depot: the
+        // firmware's edition words follow the whole catalog name.
+        (
+            "MX Master 4",
+            Some("MX Master 4 Special Edition"),
+            Some("MX Master 4 Special Edition"),
+        ),
+        (
+            " mx\tmaster 4 ",
+            Some("MX MASTER 4 Mouse Special Edition"),
+            Some("mx master 4 Special Edition"),
+        ),
+        (
+            "MX Master 4",
+            Some("MX Master 4 Edition"),
+            Some("MX Master 4 Edition"),
+        ),
+        ("MX Master 4", Some("MX Master 4"), None),
+        ("MX Master 4", Some("MX Master 4 Special"), None),
+        ("MX Master 4", Some("MX Master 4 Edition Pro"), None),
+        ("MX Master 4", Some("MX Master Special Edition"), None),
+        ("MX Master 4", Some("MX Master 3S Special Edition"), None),
+        ("", Some("Special Edition"), None),
     ] {
         assert_eq!(
             variant_display_name_override(catalog, codename).as_deref(),
