@@ -47,8 +47,8 @@ impl LabelTemplate {
 
 impl Action {
     /// This action's label as a catalog template, or `None` for a custom
-    /// shortcut: its label is the user's own name or the chord itself, which
-    /// read the same in every language.
+    /// shortcut or a named held one: its label is the user's own name or the
+    /// chord itself, which read the same in every language.
     ///
     /// # Panics
     ///
@@ -59,14 +59,16 @@ impl Action {
         reason = "the preceding match arms handle every action without a static key"
     )]
     pub fn label_template(&self) -> Option<LabelTemplate> {
+        if self.shortcut_name().is_some() {
+            return None;
+        }
         let template =
             match self {
                 Self::CustomShortcut(_) => return None,
                 Self::SetDpiPreset(index) => LabelTemplate::new("pointer.dpi_preset")
                     .arg("index", (u16::from(*index) + 1).to_string()),
-                Self::HoldShortcut(combo) => {
-                    LabelTemplate::new("actions.hold_shortcut").arg("chord", combo.rendered_label())
-                }
+                Self::HoldShortcut(shortcut) => LabelTemplate::new("actions.hold_shortcut")
+                    .arg("chord", shortcut.combo().rendered_label()),
                 Self::TapKeyHoldingModifiers(combo) => match combo.rendered_modifiers() {
                     Some(modifiers) => LabelTemplate::new("actions.hold_modifiers_tap_key")
                         .arg("modifiers", modifiers)
@@ -166,7 +168,7 @@ mod tests {
         let combo: crate::binding::KeyCombo = "Ctrl+K".parse().expect("valid chord");
         let actions = Action::catalog().into_iter().chain([
             Action::SetDpiPreset(0),
-            Action::HoldShortcut(combo.clone()),
+            Action::HoldShortcut(combo.clone().into()),
             Action::TapKeyHoldingModifiers(combo),
             Action::TapKeyHoldingModifiers("K".parse().expect("valid key")),
             Action::HoldModifier("Ctrl".parse().expect("valid modifier")),

@@ -24,7 +24,9 @@ use super::geometry::{
     asset_hotspots_for_png, fallback_hotspots, labels_fit, labels_from_hotspots, side_view_width,
 };
 use super::hotspots::{Hotspot, MOUSE_MODEL_SIZE, MouseControlId};
-use super::inspector::{ActionPickerContext, BindingInspectorData, binding_inspector};
+use super::inspector::{
+    ActionPickerContext, BindingInspectorData, ShortcutMode, binding_inspector,
+};
 use super::leader_lines::{Geometry as LeaderGeometry, Label, paint as paint_leader_lines};
 use super::thumbwheel::ThumbwheelDirection;
 use crate::app::{glow_canvas, keyboard_glow};
@@ -329,14 +331,16 @@ impl MouseModelView {
         self.mode = mem::take(&mut self.mode).open_picker();
     }
 
-    /// Fill the custom-shortcut drafts with `shortcut`'s chord and name, so
-    /// the picker opened on it edits it rather than starting blank.
+    /// Fill the custom-shortcut drafts with `shortcut`'s mode, chord and name,
+    /// so the picker opened on it edits it rather than starting blank.
     pub(super) fn seed_custom_shortcut(
         &mut self,
+        mode: ShortcutMode,
         shortcut: &CustomShortcut,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.edit_picker_drafts(|drafts| drafts.shortcut_mode = mode);
         let chord = shortcut.combo().rendered_label();
         let name = shortcut
             .label()

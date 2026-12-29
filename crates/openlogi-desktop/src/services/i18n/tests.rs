@@ -76,7 +76,7 @@ fn chord_action_labels_resolve() {
     let label = |action: Action| localized_action_label(&action).to_string();
 
     rust_i18n::set_locale("zh-CN");
-    let hold = label(Action::HoldShortcut(chord("Cmd+Tab")));
+    let hold = label(Action::HoldShortcut(chord("Cmd+Tab").into()));
     let switcher = label(Action::TapKeyHoldingModifiers(chord("Cmd+Tab")));
     let bare_key = label(Action::TapKeyHoldingModifiers(chord("F5")));
     let modifier = label(Action::HoldModifier(

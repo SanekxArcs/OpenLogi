@@ -102,16 +102,26 @@ pub(super) enum ShortcutMode {
 }
 
 impl ShortcutMode {
-    /// The action Add commits. Only a tapped chord is a custom shortcut, so
-    /// only it carries the name; a held chord has no name to show.
+    /// The action Add commits, carrying the name typed beside the chord.
     fn action(
         self,
         combo: openlogi_core::binding::KeyCombo,
         label: Option<ShortcutLabel>,
     ) -> Action {
+        let shortcut = CustomShortcut::new(combo).with_label(label);
         match self {
-            Self::Tap => Action::CustomShortcut(CustomShortcut::new(combo).with_label(label)),
-            Self::Hold => Action::HoldShortcut(combo),
+            Self::Tap => Action::CustomShortcut(shortcut),
+            Self::Hold => Action::HoldShortcut(shortcut),
+        }
+    }
+
+    /// The mode and shortcut that would commit `action` again, for reopening
+    /// the editor on it, or `None` when it did not come from this editor.
+    fn editing(action: &Action) -> Option<(Self, CustomShortcut)> {
+        match action {
+            Action::CustomShortcut(shortcut) => Some((Self::Tap, shortcut.clone())),
+            Action::HoldShortcut(shortcut) => Some((Self::Hold, shortcut.clone())),
+            _ => None,
         }
     }
 }
@@ -934,10 +944,7 @@ fn current_action_card(
         tr!("actions.current_action"),
         action_icon_path(action),
         localized_action_label(action),
-        match action {
-            Action::CustomShortcut(shortcut) => Some(shortcut.clone()),
-            _ => None,
-        },
+        ShortcutMode::editing(action),
         picker,
         pal,
     )
@@ -960,7 +967,7 @@ fn selection_card(
     caption: gpui::SharedString,
     icon: &'static str,
     value: gpui::SharedString,
-    seed: Option<CustomShortcut>,
+    seed: Option<(ShortcutMode, CustomShortcut)>,
     picker: ActionPickerContext<'_>,
     pal: Palette,
 ) -> impl IntoElement {
@@ -1026,8 +1033,8 @@ fn selection_card(
                 toggle(model, window, cx, opening);
                 // Reopening a named shortcut starts from what it already is,
                 // so renaming it doesn't mean retyping the chord.
-                if let Some(shortcut) = seed.as_ref().filter(|_| opening) {
-                    model.seed_custom_shortcut(shortcut, window, cx);
+                if let Some((mode, shortcut)) = seed.as_ref().filter(|_| opening) {
+                    model.seed_custom_shortcut(*mode, shortcut, window, cx);
                 }
                 cx.notify();
             });
@@ -1199,12 +1206,8 @@ fn custom_shortcut_editor(
                         .label(tr!("common.add"))
                         .on_click(move |_, window, cx| {
                             let shortcut = submit_input.read(cx).value().to_string();
-                            let label = match mode {
-                                ShortcutMode::Tap => {
-                                    ShortcutLabel::parse_optional(&submit_label.read(cx).value())
-                                }
-                                ShortcutMode::Hold => Ok(None),
-                            };
+                            let label =
+                                ShortcutLabel::parse_optional(&submit_label.read(cx).value());
                             let parsed = shortcut
                                 .parse::<openlogi_core::binding::KeyCombo>()
                                 .map_err(|_| ShortcutError::Unrecognized)
@@ -1227,13 +1230,11 @@ fn custom_shortcut_editor(
                         }),
                 ),
         )
-        .when(mode == ShortcutMode::Tap, |editor| {
-            editor.child(
-                div()
-                    .debug_selector(move || format!("{id_prefix}-custom-shortcut-name"))
-                    .child(control_input(label_input).cleanable(true)),
-            )
-        })
+        .child(
+            div()
+                .debug_selector(move || format!("{id_prefix}-custom-shortcut-name"))
+                .child(control_input(label_input).cleanable(true)),
+        )
         .when(recording, |editor| {
             editor.child(
                 div()
@@ -1301,25 +1302,24 @@ fn gesture_action(
 mod tests {
     use super::*;
 
-    /// A tapped chord keeps the name typed beside it; a held chord is not a
-    /// custom shortcut and has nowhere to keep one.
+    /// The name typed beside the chord is kept in either mode, and the editor
+    /// reopens in the mode that committed it.
     #[test]
-    fn only_a_tapped_shortcut_carries_its_name() {
+    fn a_tapped_and_a_held_shortcut_both_carry_their_name() {
         let combo: openlogi_core::binding::KeyCombo = "Alt+Shift+F".parse().expect("valid chord");
         let name = ShortcutLabel::try_new("Voice input").expect("valid name");
 
-        let Action::CustomShortcut(tapped) =
-            ShortcutMode::Tap.action(combo.clone(), Some(name.clone()))
-        else {
-            panic!("Tap commits a custom shortcut");
-        };
-        assert_eq!(tapped.combo(), &combo);
-        assert_eq!(tapped.label(), Some(&name));
+        let named = CustomShortcut::new(combo.clone()).with_label(Some(name.clone()));
 
-        assert_eq!(
-            ShortcutMode::Hold.action(combo.clone(), Some(name)),
-            Action::HoldShortcut(combo)
-        );
+        for (mode, expected) in [
+            (ShortcutMode::Tap, Action::CustomShortcut(named.clone())),
+            (ShortcutMode::Hold, Action::HoldShortcut(named.clone())),
+        ] {
+            let action = mode.action(combo.clone(), Some(name.clone()));
+            assert_eq!(action, expected);
+            assert_eq!(ShortcutMode::editing(&action), Some((mode, named.clone())));
+        }
+        assert_eq!(ShortcutMode::editing(&Action::Copy), None);
     }
 
     #[test]

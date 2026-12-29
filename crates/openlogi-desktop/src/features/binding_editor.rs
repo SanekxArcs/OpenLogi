@@ -629,7 +629,7 @@ mod tests {
         let uncataloged = [
             Action::SetDpiPreset(0),
             Action::CustomShortcut(combo().into()),
-            Action::HoldShortcut(combo()),
+            Action::HoldShortcut(combo().into()),
             Action::TapKeyHoldingModifiers(combo()),
             Action::HoldModifier("Ctrl".parse().expect("Ctrl is a valid modifier")),
             Action::TypeText(String::new()),

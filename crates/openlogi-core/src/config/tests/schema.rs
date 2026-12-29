@@ -137,6 +137,46 @@ fn persisted_numeric_contracts_reject_unsafe_values() {
 }
 
 #[test]
+fn a_held_shortcut_saves_as_a_bare_chord_until_it_is_named() {
+    use crate::binding::{CustomShortcut, ShortcutLabel};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("config.toml");
+    fs::write(
+        &path,
+        "schema_version = 11\n\
+        [devices.mouse.bindings]\n\
+        Back = { HoldShortcut = \"Ctrl+K\" }\n\
+        Forward = { HoldShortcut = \"Ctrl+Space\" }\n",
+    )
+    .expect("write v11 config");
+    let hold = |chord: &str| CustomShortcut::new(chord.parse().expect("valid chord"));
+
+    let (mut config, mut file) = ConfigFile::load_from_path(&path).expect("load v11 config");
+    assert_eq!(
+        config.stored_bindings("mouse").get(&ButtonId::Forward),
+        Some(&Binding::Single(Action::HoldShortcut(hold("Ctrl+Space"))))
+    );
+
+    let named = Action::HoldShortcut(
+        hold("Ctrl+K").with_label(Some(ShortcutLabel::try_new("Talk").expect("valid name"))),
+    );
+    config.set_binding("mouse", ButtonId::Back, Binding::Single(named.clone()));
+    file.save(&config).expect("save config");
+
+    let saved = fs::read_to_string(&path).expect("read saved config");
+    assert!(
+        saved.contains("HoldShortcut = \"Ctrl+Space\""),
+        "the unnamed hold stays bare: {saved}"
+    );
+    let reloaded = Config::load_from_path(&path).expect("reload config");
+    assert_eq!(
+        reloaded.stored_bindings("mouse").get(&ButtonId::Back),
+        Some(&Binding::Single(named))
+    );
+}
+
+#[test]
 fn v11_shortcuts_load_unnamed_and_save_as_bare_chords_beside_named_ones() {
     use crate::binding::{CustomShortcut, ShortcutLabel};
 

@@ -663,21 +663,22 @@ slot unchanged; **Record** fills the field from the next chord pressed, and
 Escape cancels the recording. Typing a new chord over a named shortcut in
 either editor keeps its name.
 
-A custom shortcut may carry a name, shown in place of its chord wherever the
-binding is listed. Write it as a `{ keys, label }` table; a shortcut without a
-name stays a bare chord string:
+A `CustomShortcut` or `HoldShortcut` may carry a name, shown in place of its
+chord wherever the binding is listed. Write it as a `{ keys, label }` table; a
+shortcut without a name stays a bare chord string:
 
 ```toml
 [devices."<physical-key>".bindings.GestureButton]
 Click = { CustomShortcut = { keys = "Alt+Shift+F", label = "Voice input" } }
 Up = { CustomShortcut = "Ctrl+Shift+Space" }
+Down = { HoldShortcut = { keys = "Alt+Shift+V", label = "Push to talk" } }
 ```
 
 The name is trimmed and must be one line of at most 64 characters; a table
 without `label`, or with any other field, stops the config from loading. In
 the desktop app, the mouse button's **Custom shortcut** editor takes an
-optional **Name** beside the chord when the shortcut is tapped. Held chords
-(`HoldShortcut`, `TapKeyHoldingModifiers`) have no name.
+optional **Name** beside the chord, for a tapped and a held shortcut alike.
+`TapKeyHoldingModifiers` and `HoldModifier` have no name.
 
 On Linux, `OpenApplication` decides how to run `path` in this order:
 

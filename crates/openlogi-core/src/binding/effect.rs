@@ -297,9 +297,8 @@ impl Action {
             Action::HorizontalScrollRight => Effect::Scroll { dx: 1, dy: 0 },
 
             Action::CustomShortcut(shortcut) => Effect::Key(shortcut.combo()),
-            Action::HoldShortcut(combo) | Action::TapKeyHoldingModifiers(combo) => {
-                Effect::HeldKey(combo)
-            }
+            Action::HoldShortcut(shortcut) => Effect::HeldKey(shortcut.combo()),
+            Action::TapKeyHoldingModifiers(combo) => Effect::HeldKey(combo),
 
             Action::TypeText(text) => Effect::Text(text),
             Action::RunAppleScript(src) => Effect::Script(Script::AppleScript(src)),

@@ -34,15 +34,14 @@ pub fn presentation(action: &Action) -> Option<ActionRingPresentation> {
     (!silent).then(|| describe(action))
 }
 
-/// How the overlay presents `action` wherever it names one: a custom
+/// How the overlay presents `action` wherever it names one: a tapped or held
 /// shortcut's name verbatim, else the action's label, which the overlay
 /// translates, a chord matching no catalog key and staying as is.
 #[must_use]
 pub fn describe(action: &Action) -> ActionRingPresentation {
-    let literal = matches!(action, Action::CustomShortcut(shortcut) if shortcut.label().is_some());
     ActionRingPresentation {
         label: action.label(),
-        literal,
+        literal: action.shortcut_name().is_some(),
         icon: ActionRingIcon::for_action(action),
         template: action.label_template(),
     }
@@ -155,6 +154,18 @@ mod tests {
             !copy.literal,
             "a catalog action is translated by the overlay"
         );
+    }
+
+    /// The gesture hint and the ring describe a held shortcut too.
+    #[test]
+    fn a_named_hold_is_described_by_its_name_verbatim() {
+        let Action::CustomShortcut(named) = shortcut("Alt+Shift+V", Some("Copy")) else {
+            unreachable!("the helper builds a custom shortcut");
+        };
+        let described = describe(&Action::HoldShortcut(named));
+        assert_eq!(described.label, "Copy");
+        assert!(described.literal);
+        assert_eq!(described.template, None);
     }
 
     #[test]

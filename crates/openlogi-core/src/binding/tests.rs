@@ -55,7 +55,7 @@ fn catalog_excludes_actions_that_last_as_long_as_their_press() {
 #[test]
 fn hold_shortcut_has_distinct_lifecycle_semantics() {
     let combo: KeyCombo = "Alt+Space".parse().expect("valid shortcut failed");
-    let held = Action::HoldShortcut(combo.clone());
+    let held = Action::HoldShortcut(combo.clone().into());
 
     assert_eq!(held.label(), "Hold Alt+Space");
     assert_eq!(held.category(), Category::Editing);
@@ -79,7 +79,7 @@ fn tap_key_holding_modifiers_holds_only_the_modifiers() {
     // are distinguishable only through `held_chord`.
     assert_matches!(action.effect(), Effect::HeldKey(actual) if actual == &combo);
     assert_eq!(
-        Action::HoldShortcut(combo)
+        Action::HoldShortcut(combo.into())
             .held_chord()
             .map(|(_, keys)| keys),
         Some(HeldKeys::WholeChord)
@@ -104,6 +104,25 @@ fn tap_key_holding_modifiers_roundtrips_toml() {
 fn hold_shortcut_roundtrips_toml() {
     let action = Action::HoldShortcut("Alt+Space".parse().expect("valid shortcut failed"));
     assert_eq!(roundtrip(&action), action);
+}
+
+/// A name replaces the label everywhere and leaves the hold itself alone.
+#[test]
+fn a_named_hold_shows_its_name_and_still_holds_its_chord() {
+    let combo: KeyCombo = "Alt+Shift+V".parse().expect("valid shortcut failed");
+    let name = ShortcutLabel::try_new("Voice input").expect("valid name");
+    let named =
+        Action::HoldShortcut(CustomShortcut::new(combo.clone()).with_label(Some(name.clone())));
+
+    assert_eq!(named.label(), "Voice input");
+    assert_eq!(named.shortcut_name(), Some(&name));
+    assert_eq!(named.label_template(), None);
+    assert_eq!(named.held_chord(), Some((&combo, HeldKeys::WholeChord)));
+    assert_eq!(roundtrip(&named), named);
+
+    let unnamed = Action::HoldShortcut(combo.into());
+    assert_eq!(unnamed.shortcut_name(), None);
+    assert!(unnamed.label_template().is_some());
 }
 
 #[test]

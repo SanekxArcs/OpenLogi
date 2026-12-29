@@ -197,7 +197,8 @@ pub use succession::Identity;
 ///      them — a device's move to another Easy-Switch channel, bound to a
 ///      button or an Actions Ring slot.
 /// v47: `Action::CustomShortcut` carries a `CustomShortcut` (the chord plus
-///      an optional user-chosen name) instead of a bare `KeyCombo`.
+///      an optional user-chosen name) instead of a bare `KeyCombo`, and so
+///      does `Action::HoldShortcut`.
 ///      `Agent::observe_action_feedback` and [`ActionFeedbackObservation`]
 ///      appended — the transient indicator of the action a button or gesture
 ///      just ran. `Agent::observe_gesture_hint`, [`GestureHintObservation`]

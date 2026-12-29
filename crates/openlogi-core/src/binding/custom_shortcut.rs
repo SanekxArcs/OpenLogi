@@ -1,5 +1,6 @@
-//! The payload of [`Action::CustomShortcut`](super::Action::CustomShortcut):
-//! a key chord plus an optional user-chosen name.
+//! The payload of [`Action::CustomShortcut`](super::Action::CustomShortcut)
+//! and [`Action::HoldShortcut`](super::Action::HoldShortcut): a key chord plus
+//! an optional user-chosen name.
 
 use std::fmt;
 use std::str::FromStr;
@@ -95,6 +96,16 @@ impl CustomShortcut {
 }
 
 impl super::Action {
+    /// The name the user gave this action's shortcut, tapped or held. It is
+    /// shown verbatim in every language.
+    #[must_use]
+    pub const fn shortcut_name(&self) -> Option<&ShortcutLabel> {
+        match self {
+            Self::CustomShortcut(shortcut) | Self::HoldShortcut(shortcut) => shortcut.label(),
+            _ => None,
+        }
+    }
+
     /// `self` with the name of the shortcut it replaces, when an editor that
     /// only knows the chord rewrites a named shortcut.
     ///

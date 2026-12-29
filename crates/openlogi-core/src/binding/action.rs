@@ -188,7 +188,10 @@ pub enum Action {
     /// starts and its up edge for every terminal outcome, including capture
     /// cancellation and shutdown. Dispatchers without a release context must
     /// degrade this action to a balanced tap rather than leave keys held.
-    HoldShortcut(KeyCombo),
+    ///
+    /// [`Action::label`] shows the shortcut's optional user-chosen name, or
+    /// `Hold` and the chord when it has none.
+    HoldShortcut(CustomShortcut),
     /// Hold the chord's modifiers for the lifetime of the physical press while
     /// tapping its ordinary key exactly once, the way a hand does on a
     /// keyboard.
@@ -420,7 +423,10 @@ macro_rules! derive_action_core {
                     Action::RunShellCommand(_) => "Run Command".into(),
                     Action::Workflow(steps) => format!("Workflow ({} steps)", steps.len()),
                     Action::OpenApplication(target) => format!("Open {}", target.display_name()),
-                    Action::HoldShortcut(combo) => format!("Hold {}", combo.rendered_label()),
+                    Action::HoldShortcut(shortcut) => shortcut.label().map_or_else(
+                        || format!("Hold {}", shortcut.combo().rendered_label()),
+                        ToString::to_string,
+                    ),
                     Action::TapKeyHoldingModifiers(combo) => match combo.rendered_modifiers() {
                         Some(modifiers) => {
                             format!("Hold {modifiers}, tap {}", combo.rendered_key())
@@ -547,7 +553,7 @@ impl Action {
     #[must_use]
     pub fn held_chord(&self) -> Option<(&KeyCombo, HeldKeys)> {
         match self {
-            Self::HoldShortcut(combo) => Some((combo, HeldKeys::WholeChord)),
+            Self::HoldShortcut(shortcut) => Some((shortcut.combo(), HeldKeys::WholeChord)),
             Self::TapKeyHoldingModifiers(combo) => Some((combo, HeldKeys::ModifiersOnly)),
             _ => None,
         }

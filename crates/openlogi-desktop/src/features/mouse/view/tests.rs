@@ -5,7 +5,7 @@ use gpui::{
     Entity, KeyBinding, KeyDownEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext,
     actions, size,
 };
-use openlogi_core::binding::default_binding;
+use openlogi_core::binding::{ShortcutLabel, default_binding};
 use openlogi_core::config::Config;
 
 use super::*;
@@ -262,7 +262,7 @@ fn action_picker_renders_after_opening_through_the_inspector(cx: &mut TestAppCon
 
     click_picker_control(cx, "inspector-current-action");
     view.read_with(cx, |view, _| {
-        assert_eq!(picker_drafts(view).shortcut_mode, ShortcutMode::Tap);
+        assert_eq!(picker_drafts(view).shortcut_mode, ShortcutMode::Hold);
     });
     cx.update(|window, cx| {
         view.read(cx)
@@ -275,6 +275,48 @@ fn action_picker_renders_after_opening_through_the_inspector(cx: &mut TestAppCon
     click_picker_control(cx, "inspector-action-Copy");
     view.read_with(cx, |view, _| assert!(!picker_open(view)));
     assert_forward_binding(cx, &Action::Copy);
+
+    drop(view);
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+}
+
+/// Reopened on a hold, the editor starts from its mode, chord and name, so
+/// naming one keeps the rest.
+#[gpui::test]
+fn a_held_shortcut_reopens_as_a_hold_and_takes_a_name(cx: &mut TestAppContext) {
+    let _locale = LOCALE_LOCK.lock().unwrap();
+    rust_i18n::set_locale("en");
+    cx.update(gpui_kit::init);
+    install_app_state(cx);
+    let (view, cx) = cx.add_window_view(MouseModelView::new);
+    cx.simulate_resize(size(px(1200.), px(1000.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    click_picker_control(cx, "label-card-Button(Forward)");
+    click_picker_control(cx, "inspector-current-action");
+    click_picker_control(cx, "inspector-action-shortcut-hold");
+    click_picker_control(cx, "inspector-action-custom-shortcut-input");
+    cx.simulate_input("Cmd+K");
+    click_picker_control(cx, "inspector-action-custom-shortcut-add");
+    assert_forward_binding(cx, &Action::HoldShortcut("Cmd+K".parse().unwrap()));
+
+    click_picker_control(cx, "inspector-current-action");
+    click_picker_control(cx, "inspector-action-custom-shortcut-name");
+    cx.simulate_input("Voice input");
+    click_picker_control(cx, "inspector-action-custom-shortcut-add");
+    let named = CustomShortcut::new("Cmd+K".parse().unwrap())
+        .with_label(Some(ShortcutLabel::try_new("Voice input").unwrap()));
+    assert_forward_binding(cx, &Action::HoldShortcut(named));
+
+    click_picker_control(cx, "inspector-current-action");
+    view.read_with(cx, |view, cx| {
+        assert_eq!(picker_drafts(view).shortcut_mode, ShortcutMode::Hold);
+        assert_eq!(
+            view.custom_shortcut_label_input.read(cx).value(),
+            "Voice input"
+        );
+    });
 
     drop(view);
     cx.update(|window, _| window.remove_window());

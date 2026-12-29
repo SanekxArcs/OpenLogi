@@ -587,6 +587,19 @@ fn custom_shortcut_payload() {
     );
 }
 
+/// A held shortcut carries the same payload as a tapped one.
+#[test]
+fn hold_shortcut_payload() {
+    use openlogi_core::binding::{Action, CustomShortcut, ShortcutLabel};
+    let shortcut = |text: &str| text.parse::<CustomShortcut>().expect("valid chord");
+    assert_wire(&Action::HoldShortcut(shortcut("Cmd+L")), "34010f00");
+    let label = ShortcutLabel::try_new("Lock").expect("valid label");
+    assert_wire(
+        &Action::HoldShortcut(shortcut("Cmd+L").with_label(Some(label))),
+        "34010f01044c6f636b",
+    );
+}
+
 /// A bare-modifier hold crosses the wire as its variant index and one byte of
 /// modifier bits. Appended at the end of `Action`, so every earlier index is
 /// unchanged.

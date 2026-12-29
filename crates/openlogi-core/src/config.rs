@@ -77,7 +77,8 @@ use crate::binding::{Binding, ButtonId, GestureDirection};
 /// device may also hold further named `rings`, opened by
 /// `ShowNamedActionsRing`. A v12 layout's `slots` load in their clockwise
 /// order and save as `items`; the bump makes a v12 build refuse the new shape
-/// at the version check.
+/// at the version check. A `HoldShortcut` may carry a name, stored as a
+/// `CustomShortcut`'s is; an unnamed one keeps the bare chord string.
 ///
 /// v12 lets a `CustomShortcut` carry a user-chosen name, stored as
 /// `{ CustomShortcut = { keys = "...", label = "..." } }`. An unnamed shortcut
