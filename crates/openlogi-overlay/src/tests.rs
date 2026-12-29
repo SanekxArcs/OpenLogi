@@ -131,6 +131,8 @@ fn test_invocation() -> openlogi_ipc::ActionRingInvocation {
             },
             image: None,
             children: None,
+            lucide: None,
+            color: None,
         }],
         language: None,
         size: openlogi_core::binding::ActionRingSize::Medium,

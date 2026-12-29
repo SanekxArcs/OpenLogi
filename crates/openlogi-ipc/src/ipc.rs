@@ -14,7 +14,8 @@ use std::time::Duration;
 
 use openlogi_core::app::ForegroundApp;
 use openlogi_core::binding::{
-    ActionRingIcon, ActionRingPath, ActionRingSize, GestureDirection, LabelTemplate,
+    ActionRingIcon, ActionRingPath, ActionRingSize, GestureDirection, LabelTemplate, LucideIcon,
+    RingColor,
 };
 use openlogi_core::config::{ConfigRevision, FlowPeerName, FlowPublicKey, Lighting};
 use openlogi_core::device::{
@@ -209,6 +210,8 @@ pub use succession::Identity;
 ///      [`ActionRingInvocation::items`] replaces the eight named slots, and
 ///      `action_ring_hover`/`action_ring_activate` address an item by its
 ///      [`ActionRingPath`]. `Action::ShowNamedActionsRing` appended.
+///      [`ActionRingNode`] gains `lucide`, an icon named from that library,
+///      and `color`, the [`RingColor`] it is drawn in.
 pub const PROTOCOL_VERSION: u32 = 47;
 
 /// Environment variable through which the agent hands a supervised helper the
@@ -897,6 +900,12 @@ pub struct ActionRingNode {
     pub image: Option<String>,
     /// The items a folder opens, or `None` for an item that runs an action.
     pub children: Option<Vec<ActionRingNode>>,
+    /// An icon of the Lucide library the user chose, drawn in place of the
+    /// built-in one.
+    pub lucide: Option<LucideIcon>,
+    /// The color it is drawn in, its folder's when it has none of its own, or
+    /// `None` for the ring's neutral look.
+    pub color: Option<RingColor>,
 }
 
 impl ActionRingNode {

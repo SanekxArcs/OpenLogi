@@ -37,7 +37,7 @@ impl ProfileIconCache {
 /// One application icon as the UI sees it right now. The two icon-less states
 /// render differently so an in-flight resolve does not look like a permanent
 /// missing icon.
-pub(super) enum ApplicationIconState {
+pub(crate) enum ApplicationIconState {
     Ready(Arc<RenderImage>),
     Loading,
     Missing,

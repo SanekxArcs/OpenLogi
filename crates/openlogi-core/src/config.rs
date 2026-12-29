@@ -73,9 +73,9 @@ use crate::binding::{Binding, ButtonId, GestureDirection};
 ///
 /// v13 stores an Actions Ring layout as an ordered `items` list instead of
 /// eight named `slots`, so a ring holds any number of items, spread evenly,
-/// and an item may be a `folder` of further items or carry an `image`. A
-/// device may also hold further named `rings`, opened by
-/// `ShowNamedActionsRing`. A v12 layout's `slots` load in their clockwise
+/// and an item may be a `folder` of further items, carry an `image` or a
+/// `color`, or name a `lucide` icon. A device may also hold further named
+/// `rings`, opened by `ShowNamedActionsRing`. A v12 layout's `slots` load in their clockwise
 /// order and save as `items`; the bump makes a v12 build refuse the new shape
 /// at the version check. A `HoldShortcut` may carry a name, stored as a
 /// `CustomShortcut`'s is; an unnamed one keeps the bare chord string.

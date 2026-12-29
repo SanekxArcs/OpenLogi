@@ -2,6 +2,7 @@
 //! folders.
 
 mod action_icons;
+mod app_picker;
 mod editor;
 
 use crate::ui::theme::FocusRingStyle as _;
@@ -22,12 +23,14 @@ use gpui_kit::component::{
 };
 use openlogi_core::binding::{
     Action, ActionRingConfig, ActionRingIcon, ActionRingItem, ActionRingLayout, ActionRingPath,
-    ActionRingSize, Category, KeyCombo, MAX_RING_ITEMS, RingAction, RingMetrics, RingSpokes,
-    ShortcutLabel,
+    ActionRingSize, ApplicationTarget, Category, KeyCombo, LucideIcon, MAX_RING_ITEMS, RingAction,
+    RingColor, RingMetrics, RingSpokes, ShortcutLabel,
 };
 use openlogi_ui::action_icons::RING_CANCEL_ICON;
+use openlogi_ui::{color, lucide};
 
 use self::action_icons::action_icon_path;
+use self::app_picker::AppPicker;
 use self::editor::{EditorParts, EditorTab, OwnKind, PowerUserInputs, SlotDrafts, action_library};
 use crate::features::binding_editor::{
     Recording, RecordsShortcut, ShortcutError, ShortcutRecorder,
@@ -36,6 +39,7 @@ use crate::features::keyboard::editors::{PowerUserKind, text_editor_placeholder}
 use crate::state::{AppState, StateEvent};
 use crate::ui::action::localized_action_label;
 use crate::ui::components::{Toggle, control_input, toggle_row};
+use crate::ui::custom_color::CustomColorPicker;
 use crate::ui::theme::{self, Palette, PressableStyle as _, SelectableStyle as _, Typography as _};
 
 /// A program the Open kind's placeholder offers as an example, one this OS
@@ -47,6 +51,15 @@ const PATH_EXAMPLE: &str = if cfg!(target_os = "windows") {
 } else {
     "firefox"
 };
+
+/// The item a custom color is picked for: the profile, the ring, and the
+/// item's place in it.
+type ColorOwner = (
+    (Option<String>, Option<String>),
+    Option<String>,
+    Option<ActionRingPath>,
+);
+type ItemColorPicker = CustomColorPicker<ColorOwner>;
 
 /// Stateful Actions Ring editor. Ring configuration itself lives in
 /// [`AppState`]; this entity owns selection and editor input state.
@@ -67,6 +80,8 @@ pub struct ActionRingPanel {
     /// The picture path field of the selected item.
     image_input: Option<Entity<InputState>>,
     application_input: Option<Entity<InputState>>,
+    /// The installed applications the Open kind offers.
+    app_picker: Option<Entity<AppPicker>>,
     shortcut_input: Option<Entity<InputState>>,
     label_input: Option<Entity<InputState>>,
     /// The Record button's area; a recording lasts while focus stays in it.
@@ -85,6 +100,10 @@ pub struct ActionRingPanel {
     shell_command_input: Option<Entity<InputState>>,
     /// The action catalog's search field.
     action_search_input: Option<Entity<InputState>>,
+    /// The Lucide library's search field.
+    icon_search_input: Option<Entity<InputState>>,
+    /// The picker of a color of the user's own.
+    color_picker: Option<Entity<ItemColorPicker>>,
     /// Which half of an action item's editor shows.
     editor_tab: EditorTab,
     /// Delete was pressed once on a folder or named ring and waits for the
@@ -117,6 +136,7 @@ impl ActionRingPanel {
             naming_ring: false,
             image_input: None,
             application_input: None,
+            app_picker: None,
             shortcut_input: None,
             label_input: None,
             shortcut_record_focus: cx.focus_handle(),
@@ -128,6 +148,8 @@ impl ActionRingPanel {
             applescript_input: None,
             shell_command_input: None,
             action_search_input: None,
+            icon_search_input: None,
+            color_picker: None,
             editor_tab: EditorTab::default(),
             confirming_delete: false,
             chosen_sections: Vec::new(),
@@ -437,6 +459,83 @@ impl ActionRingPanel {
         cx.notify();
     }
 
+    /// The path of item `index` of the showing level.
+    fn path_of(&self, index: usize) -> Option<ActionRingPath> {
+        let mut path = self.folder.clone();
+        path.push(u16::try_from(index).ok()?);
+        Some(path)
+    }
+
+    /// The level above the open folder, or `None` at the ring's top level.
+    fn level_above(&self) -> Option<ActionRingPath> {
+        let (_, above) = self.folder.split_last()?;
+        Some(above.to_vec())
+    }
+
+    /// Whether item `from` of the showing level can move to the level
+    /// `folder` opens.
+    fn can_move_into(&self, from: usize, folder: &[u16], cx: &App) -> bool {
+        let (_, layout) = action_ring_editor_state(self.ring.as_deref(), cx);
+        self.path_of(from)
+            .is_some_and(|path| layout.can_move_into(&path, folder))
+    }
+
+    /// Whether item `from` can be dropped on item `onto` of the showing
+    /// level: a folder must be able to take it in.
+    fn can_drop_on(&self, from: usize, onto: DropPlace, cx: &App) -> bool {
+        from != onto.index
+            && (!onto.folder
+                || self
+                    .path_of(onto.index)
+                    .is_some_and(|folder| self.can_move_into(from, &folder, cx)))
+    }
+
+    /// Drop item `from` on item `onto` of the showing level: into a folder,
+    /// or in the place of an action.
+    fn drop_on(&mut self, from: usize, onto: DropPlace, cx: &mut Context<Self>) {
+        if onto.folder {
+            if let Some(folder) = self.path_of(onto.index) {
+                self.move_into(from, &folder, cx);
+            }
+        } else {
+            self.move_item(from, onto.index, cx);
+        }
+    }
+
+    /// Move item `from` of the showing level out to the level above.
+    fn move_up(&mut self, from: usize, cx: &mut Context<Self>) {
+        if let Some(above) = self.level_above() {
+            self.move_into(from, &above, cx);
+        }
+    }
+
+    /// Move item `from` of the showing level to the level `folder` opens.
+    /// The same level keeps showing, so several items can go one by one.
+    fn move_into(&mut self, from: usize, folder: &[u16], cx: &mut Context<Self>) {
+        let Some(path) = self.path_of(from) else {
+            return;
+        };
+        let ring = self.ring.clone();
+        let mut moved = None;
+        AppState::apply(cx, |state| {
+            let (events, path) = state.move_action_ring_item_into(ring.as_deref(), &path, folder);
+            moved = path;
+            events
+        });
+        if let Some(moved) = moved {
+            // Select the folder that took the item, or, when it left for the
+            // level above, a neighbour, as removing it does.
+            let taker = moved[..moved.len() - 1].get(self.folder.len()).copied();
+            self.select(
+                taker
+                    .map(usize::from)
+                    .or_else(|| from.checked_sub(1))
+                    .or(Some(0)),
+            );
+        }
+        cx.notify();
+    }
+
     /// Open the ring bar's name field, ready to type.
     /// Where the editor is: the ring, then each folder down to the one
     /// showing.
@@ -449,10 +548,23 @@ impl ActionRingPanel {
         target: SlotTarget,
         view: &Entity<Self>,
         pal: Palette,
+        cx: &App,
     ) -> impl IntoElement {
         let level = layout.level(&self.folder).unwrap_or_default();
+        let around = layout.color_at(&self.folder);
         let crumbs = self.crumbs(layout);
         let preview = PreviewGeometry::new(ring.size, level.len());
+        // While an item of a folder is dragged, the way out of the folder
+        // stands in for the add buttons.
+        let way_out = self
+            .level_above()
+            .filter(|_| cx.has_active_drag())
+            .and_then(|above| {
+                Some(WayOut {
+                    name: crumbs.iter().nth_back(1)?.clone(),
+                    full: layout.level(&above)?.len() >= MAX_RING_ITEMS,
+                })
+            });
         v_flex()
             .flex_none()
             .w(px(PREVIEW_SIZE.max(preview.canvas)))
@@ -471,13 +583,24 @@ impl ActionRingPanel {
                         level,
                         self.selected,
                         !self.folder.is_empty(),
+                        around,
                         preview,
                         view,
                         pal,
                     )),
             )
             // The items and what adds to them close the column.
-            .child(item_section(level, self.selected, target, view, pal))
+            .child(item_section(
+                ItemLevel {
+                    items: level,
+                    around,
+                },
+                self.selected,
+                target,
+                way_out,
+                view,
+                pal,
+            ))
     }
 
     fn crumbs(&self, layout: &ActionRingLayout) -> Vec<SharedString> {
@@ -531,6 +654,73 @@ impl ActionRingPanel {
         cx.notify();
     }
 
+    /// Set an icon of the Lucide library for the item being edited.
+    fn commit_lucide_icon(&mut self, icon: LucideIcon, cx: &mut Context<Self>) {
+        let Some(path) = self.selected_path() else {
+            return;
+        };
+        let ring = self.ring.clone();
+        AppState::apply(cx, |state| {
+            state.commit_action_ring_lucide_icon(ring.as_deref(), &path, icon)
+        });
+        cx.notify();
+    }
+
+    /// Mark the item being edited with `color`, or with none of its own.
+    fn commit_color(&mut self, color: Option<RingColor>, cx: &mut Context<Self>) {
+        let Some(path) = self.selected_path() else {
+            return;
+        };
+        let ring = self.ring.clone();
+        AppState::apply(cx, |state| {
+            state.commit_action_ring_color(ring.as_deref(), &path, color)
+        });
+        cx.notify();
+    }
+
+    /// Get-or-create the custom color picker, resting on what `color` is
+    /// drawn as.
+    fn item_color_picker(
+        &mut self,
+        color: Option<RingColor>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<ItemColorPicker> {
+        let picker = if let Some(picker) = &self.color_picker {
+            picker.clone()
+        } else {
+            let (panel, pick_panel) = (cx.weak_entity(), cx.weak_entity());
+            let picker = cx.new(|cx| {
+                CustomColorPicker::new(
+                    move |cx| {
+                        let owner = AppState::try_read(cx)
+                            .map_or_else(Default::default, AppState::action_ring_editor_owner);
+                        let item = panel
+                            .read_with(cx, |panel, _| (panel.ring.clone(), panel.selected_path()))
+                            .unwrap_or_default();
+                        (owner, item.0, item.1)
+                    },
+                    move |color, cx| {
+                        let _ = pick_panel.update(cx, |panel, cx| {
+                            panel.commit_color(Some(RingColor::Custom(color)), cx);
+                        });
+                    },
+                    window,
+                    cx,
+                )
+            });
+            cx.observe(&picker, |_, _, cx| cx.notify()).detach();
+            self.color_picker = Some(picker.clone());
+            picker
+        };
+        let resting = match color {
+            Some(RingColor::Custom(color)) => gpui::rgb(color.packed()).into(),
+            color => color::ring_fill(color),
+        };
+        picker.update(cx, |picker, cx| picker.sync(resting, window, cx));
+        picker
+    }
+
     /// Draw the picture at `image` for the item being edited, or none.
     fn commit_image(&mut self, image: Option<String>, cx: &mut Context<Self>) {
         let Some(path) = self.selected_path() else {
@@ -557,11 +747,78 @@ impl ActionRingPanel {
 
     /// Ask the system for a picture file and use it for the selected item.
     fn browse_image(window: &mut Window, cx: &mut Context<Self>) {
+        Self::browse(
+            tr!("action_ring.choose_picture"),
+            |panel, path, cx| panel.commit_image(Some(path), cx),
+            window,
+            cx,
+        );
+    }
+
+    /// Ask the system for a program or file, and open it from the selected
+    /// item.
+    fn browse_application(window: &mut Window, cx: &mut Context<Self>) {
+        Self::browse(
+            tr!("action_ring.choose_app"),
+            |panel, path, cx| panel.commit_application(path, "", cx),
+            window,
+            cx,
+        );
+    }
+
+    /// Open `target` from the item being edited, under `name`, or the
+    /// target's own name for a blank one.
+    fn commit_application(
+        &mut self,
+        target: impl Into<String>,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if let Ok(target) = ApplicationTarget::new(target, name) {
+            self.commit_action(Action::OpenApplication(target), cx);
+        }
+    }
+
+    /// Get-or-create the Open kind's path field and its picker of installed
+    /// applications.
+    fn open_inputs(
+        &mut self,
+        current: Option<&Action>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<InputState>, Entity<AppPicker>) {
+        let path = editor_input(
+            &mut self.application_input,
+            OwnKind::Open,
+            OwnKind::Open.placeholder(
+                current,
+                tr!("action_ring.path_hint", example => PATH_EXAMPLE),
+            ),
+            window,
+            cx,
+        );
+        let picker = self.app_picker.get_or_insert_with(|| {
+            let picker = cx.new(|cx| AppPicker::new(window, cx));
+            // The open popover is drawn with the panel.
+            cx.observe(&picker, |_, _, cx| cx.notify()).detach();
+            picker
+        });
+        (path, picker.clone())
+    }
+
+    /// Ask the system for one file, on a dialog whose button says `prompt`,
+    /// and hand its path to `on_pick`.
+    fn browse(
+        prompt: SharedString,
+        on_pick: impl FnOnce(&mut Self, String, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(tr!("action_ring.choose_picture")),
+            prompt: Some(prompt),
         });
         cx.spawn_in(window, async move |panel, cx| {
             let Some(path) = picked
@@ -574,7 +831,7 @@ impl ActionRingPanel {
                 return;
             };
             let _ = panel.update(cx, |panel, cx| {
-                panel.commit_image(Some(path.to_string_lossy().into_owned()), cx);
+                on_pick(panel, path.to_string_lossy().into_owned(), cx);
             });
         })
         .detach();
@@ -857,30 +1114,41 @@ impl Render for ActionRingPanel {
         let level = layout.level(&self.folder).unwrap_or_default();
         let entry = self.selected.and_then(|index| level.get(index));
         let current = entry.and_then(ActionRingItem::action);
-        let application_input = editor_input(
-            &mut self.application_input,
-            OwnKind::Open,
-            OwnKind::Open.placeholder(
-                current,
-                tr!("action_ring.path_hint", example => PATH_EXAMPLE),
-            ),
-            window,
-            cx,
-        );
+        let (application_input, app_picker) = self.open_inputs(current, window, cx);
         let ring_name_input = ring_name_field(&mut self.ring_name_input, window, cx);
         let image_input = image_field(&mut self.image_input, window, cx);
         let power_user = self.power_user_inputs(current, window, cx);
         let (shortcut_input, label_input) =
             self.slot_drafts(label_placeholder(entry), current, window, cx);
         self.seed_slot_drafts(entry, &shortcut_input, &label_input, window, cx);
-        let search_input = search_field(&mut self.action_search_input, window, cx);
-        let query = search_input.read(cx).value().to_string();
+        let search_input = search_field(
+            &mut self.action_search_input,
+            tr!("action_ring.search_actions"),
+            window,
+            cx,
+        );
+        let icon_search_input = search_field(
+            &mut self.icon_search_input,
+            tr!("action_ring.search_icons"),
+            window,
+            cx,
+        );
+        let around = layout.color_at(&self.folder);
+        let color_picker = self.item_color_picker(
+            entry.and_then(|entry| entry.color_within(around)),
+            window,
+            cx,
+        );
         let view = cx.entity();
         let drafts = SlotDrafts {
             view: &view,
             shortcut: &shortcut_input,
             label: &label_input,
             image: &image_input,
+            icon_search: &icon_search_input,
+            color_picker: &color_picker,
+            color_focus_visible: color_picker.read(cx).focus_visible(window, cx),
+            app_picker: &app_picker,
             shortcut_record_focus: &self.shortcut_record_focus,
             recording: self.shortcut_recorder.is_some(),
             shortcut_error: self.shortcut_error,
@@ -922,15 +1190,16 @@ impl Render for ActionRingPanel {
                     .items_start()
                     .justify_center()
                     .gap_4()
-                    .child(self.preview_column(&ring, &layout, target, &view, pal))
+                    .child(self.preview_column(&ring, &layout, target, &view, pal, cx))
                     .child(action_library(
                         &EditorParts {
                             target,
                             current: entry,
+                            around,
                             tab: self.editor_tab,
                             application_input: &application_input,
                             search: &search_input,
-                            query: &query,
+                            query: &search_input.read(cx).value(),
                             confirming_delete: self.confirming_delete,
                             chosen_sections: &self.chosen_sections,
                             more_actions_open: self.more_actions_open,
@@ -1283,12 +1552,118 @@ fn add_bar(target: SlotTarget, adding: bool, view: &Entity<ActionRingPanel>) -> 
         )
 }
 
+/// The level above the open folder, as the drop zone out of it shows it.
+struct WayOut {
+    name: SharedString,
+    /// Whether that level has no room for another item.
+    full: bool,
+}
+
+/// Where to drop an item to move it out of the open folder, or, when the
+/// level above is full, why it cannot go there.
+fn way_out_zone(
+    way_out: &WayOut,
+    view: &Entity<ActionRingPanel>,
+    pal: Palette,
+) -> impl IntoElement {
+    let name = way_out.name.as_ref();
+    let (text, color) = if way_out.full {
+        (tr!("action_ring.level_full", name => name), pal.text_muted)
+    } else {
+        (tr!("action_ring.drop_out", name => name), pal.text_primary)
+    };
+    h_flex()
+        .id("ring-way-out")
+        .debug_selector(|| "ring-way-out".into())
+        .h(px(48.0))
+        .px_3()
+        .gap_2()
+        .items_center()
+        .justify_center()
+        .rounded(pal.control_radius)
+        .border_1()
+        .border_dashed()
+        .border_color(if way_out.full {
+            pal.border
+        } else {
+            theme::accent()
+        })
+        .text_body()
+        .text_color(color)
+        .when(!way_out.full, |zone| {
+            zone.child(Icon::new(IconName::ArrowUp).size_4().flex_none())
+        })
+        .child(div().min_w_0().truncate().child(text))
+        .map(|zone| drops_out(zone, view))
+}
+
+/// Make `element` take a dragged item out of the open folder.
+fn drops_out<E: InteractiveElement>(element: E, view: &Entity<ActionRingPanel>) -> E {
+    let (can_view, drop_view) = (view.clone(), view.clone());
+    element
+        .can_drop(move |dragged, _, cx| {
+            let panel = can_view.read(cx);
+            dragged
+                .downcast_ref::<DraggedRingItem>()
+                .zip(panel.level_above())
+                .is_some_and(|(dragged, above)| panel.can_move_into(dragged.index, &above, cx))
+        })
+        .drag_over::<DraggedRingItem>(|style, _, _, _| {
+            style.border_color(theme::accent()).bg(theme::accent_tint())
+        })
+        .on_drop(move |dragged: &DraggedRingItem, _, cx| {
+            let from = dragged.index;
+            drop_view.update(cx, |panel, cx| panel.move_up(from, cx));
+        })
+}
+
+/// How strongly a folder fills while an item is held over it.
+const FOLDER_DROP_ALPHA: f32 = 0.45;
+
+/// An item of the showing level that another can be dropped on.
+#[derive(Clone, Copy)]
+struct DropPlace {
+    index: usize,
+    /// A folder takes the dropped item in; an action gives it its place.
+    folder: bool,
+}
+
+/// Make `element`, which shows the item at `place`, take a dragged one.
+fn drops_on<E: InteractiveElement>(
+    element: E,
+    place: DropPlace,
+    view: &Entity<ActionRingPanel>,
+) -> E {
+    let (can_view, drop_view) = (view.clone(), view.clone());
+    element
+        .can_drop(move |dragged, _, cx| {
+            dragged
+                .downcast_ref::<DraggedRingItem>()
+                .is_some_and(|dragged| can_view.read(cx).can_drop_on(dragged.index, place, cx))
+        })
+        .drag_over::<DraggedRingItem>(move |style, _, _, _| {
+            // A folder fills stronger than a selected item does, so one that
+            // is selected still shows it will take the item in.
+            let fill = if place.folder {
+                theme::accent().opacity(FOLDER_DROP_ALPHA)
+            } else {
+                theme::accent_tint()
+            };
+            style.border_color(theme::accent()).bg(fill)
+        })
+        .on_drop(move |dragged: &DraggedRingItem, _, cx| {
+            let from = dragged.index;
+            drop_view.update(cx, |panel, cx| panel.drop_on(from, place, cx));
+        })
+}
+
 /// The showing level's items: a heading with how full the level is, how to
 /// reorder, the rows, and the buttons that add to them.
 fn item_section(
-    items: &[ActionRingItem],
+    items: ItemLevel<'_>,
     selected: Option<usize>,
     target: SlotTarget,
+    way_out: Option<WayOut>,
     view: &Entity<ActionRingPanel>,
     pal: Palette,
 ) -> impl IntoElement {
@@ -1321,16 +1696,19 @@ fn item_section(
             selected.is_none() && target.count < MAX_RING_ITEMS,
             |section| section.child(new_item_row(target.count, view, pal)),
         )
-        .child(add_bar(target, selected.is_none(), view))
+        .map(|section| match way_out {
+            Some(way_out) => section.child(way_out_zone(&way_out, view, pal)),
+            None => section.child(add_bar(target, selected.is_none(), view)),
+        })
 }
 
-/// Get-or-create the catalog's search field; typing filters the catalog.
+/// Get-or-create a search field; typing filters what is under it.
 fn search_field(
     state: &mut Option<Entity<InputState>>,
+    placeholder: SharedString,
     window: &mut Window,
     cx: &mut Context<ActionRingPanel>,
 ) -> Entity<InputState> {
-    let placeholder = tr!("action_ring.search_actions");
     if let Some(input) = state {
         let input = input.clone();
         crate::ui::components::localize_placeholder(&input, placeholder, window, cx);
@@ -1406,10 +1784,7 @@ fn haptics_row(ring: &ActionRingConfig, pal: Palette) -> impl IntoElement {
     ))
 }
 
-fn action_ring_editor_state(
-    ring: Option<&str>,
-    cx: &Context<ActionRingPanel>,
-) -> (ActionRingConfig, ActionRingLayout) {
+fn action_ring_editor_state(ring: Option<&str>, cx: &App) -> (ActionRingConfig, ActionRingLayout) {
     AppState::try_read(cx).map_or_else(
         || {
             let config = ActionRingConfig::default();
@@ -1494,6 +1869,7 @@ const PREVIEW_MARGIN: f32 = 12.0;
 #[derive(Clone, Copy)]
 struct PreviewGeometry {
     metrics: RingMetrics,
+    spokes: RingSpokes,
     /// The square the ring is drawn on.
     canvas: f32,
 }
@@ -1503,6 +1879,7 @@ impl PreviewGeometry {
         let metrics = size.metrics().for_items(count);
         Self {
             metrics,
+            spokes: RingSpokes::new(count),
             canvas: 2.0 * (metrics.radius + metrics.selected_slot / 2.0 + PREVIEW_MARGIN),
         }
     }
@@ -1513,18 +1890,20 @@ impl PreviewGeometry {
 struct DraggedRingItem {
     index: usize,
     caption: SharedString,
-    icon: &'static str,
+    icon: SharedString,
     image: Option<String>,
+    color: Option<RingColor>,
     pal: Palette,
 }
 
 impl DraggedRingItem {
-    fn new(index: usize, entry: &ActionRingItem, pal: Palette) -> Self {
+    fn new(index: usize, entry: &ActionRingItem, color: Option<RingColor>, pal: Palette) -> Self {
         Self {
             index,
             caption: entry_caption(entry),
             icon: entry_icon_path(entry),
             image: entry.custom_image().map(str::to_owned),
+            color,
             pal,
         }
     }
@@ -1547,10 +1926,11 @@ impl Render for DraggedRingItem {
             .text_caption()
             .text_color(pal.text_primary)
             .child(slot_face(
-                self.icon,
+                self.icon.clone(),
                 self.image.as_deref(),
                 16.0,
-                pal.text_primary,
+                self.color
+                    .map_or(pal.text_primary, |color| color::ring_ink(color, pal.panel)),
             ))
             .child(self.caption.clone())
     }
@@ -1558,7 +1938,7 @@ impl Render for DraggedRingItem {
 
 /// What a slot shows: its picture, or its icon in `color`.
 fn slot_face(
-    icon: &'static str,
+    icon: SharedString,
     image: Option<&str>,
     size: f32,
     color: gpui::Hsla,
@@ -1578,18 +1958,28 @@ fn slot_face(
     }
 }
 
+/// The items of the showing level and the color its folder lends them.
+#[derive(Clone, Copy)]
+struct ItemLevel<'a> {
+    items: &'a [ActionRingItem],
+    around: Option<RingColor>,
+}
+
 /// A view of the showing level as the ring draws it, at its real size.
-/// Clicking a slot edits it; dragging one onto another moves it there.
+/// Clicking a slot edits it; dragging one onto another moves it there, onto
+/// a folder into it, and onto an open folder's centre out of it.
 fn ring_preview(
     items: &[ActionRingItem],
     selected: Option<usize>,
     in_folder: bool,
+    around: Option<RingColor>,
     geometry: PreviewGeometry,
     view: &Entity<ActionRingPanel>,
     pal: Palette,
 ) -> impl IntoElement {
-    let PreviewGeometry { metrics, canvas } = geometry;
-    let spokes = RingSpokes::new(items.len());
+    let PreviewGeometry {
+        metrics, canvas, ..
+    } = geometry;
     let centre_icon = if in_folder {
         ActionRingIcon::ArrowLeft.asset_path()
     } else {
@@ -1629,7 +2019,8 @@ fn ring_preview(
                 // only it looks like a control; at the top the overlay's
                 // cancel mark is drawn as part of the picture.
                 .when(in_folder, |centre| {
-                    centre
+                    drops_out(centre, view)
+                        .debug_selector(|| "ring-preview-centre".into())
                         .bg(pal.muted)
                         .cursor_pointer()
                         .on_click(move |_, _, cx| back_view.update(cx, ActionRingPanel::close_folder))
@@ -1640,11 +2031,21 @@ fn ring_preview(
                         .path(centre_icon)
                         .size(px(metrics.cancel_glyph))
                         .flex_none()
-                        .text_color(pal.text_muted),
+                        .text_color(
+                            around.map_or(pal.text_muted, |color| color::ring_ink(color, pal.muted)),
+                        ),
                 ),
         )
         .children(items.iter().enumerate().map(|(index, entry)| {
-            slot_button(index, spokes, geometry, entry, selected == Some(index), view, pal)
+            slot_button(
+                index,
+                geometry,
+                entry,
+                entry.color_within(around),
+                selected == Some(index),
+                view,
+                pal,
+            )
         }))
         .when(items.is_empty(), |preview| {
             preview.child(
@@ -1662,11 +2063,36 @@ fn ring_preview(
         })
 }
 
+/// Paint a preview slot of `color` as the ring draws it: washed in its color
+/// at rest, filled with it while edited, as a hovered slot is in the ring.
+fn colored_slot(
+    slot: BaseButton,
+    color: RingColor,
+    selected: bool,
+    folder: bool,
+    pal: Palette,
+) -> BaseButton {
+    if selected {
+        return slot
+            .border_color(color::ring_rim(Some(color)))
+            .bg(color::ring_fill(Some(color)));
+    }
+    let ink = color::ring_ink(color, pal.control);
+    let resting = color::ring_wash(pal.control, ink);
+    // Each step under the pointer is one more wash of the slot's own color.
+    let hovered = color::ring_wash(resting, ink);
+    let pressed = color::ring_wash(hovered, ink);
+    slot.border_color(ink.alpha(if folder { 0.85 } else { 0.45 }))
+        .bg(resting)
+        .hover(move |style| style.bg(hovered))
+        .active(move |style| style.bg(pressed))
+}
+
 fn slot_button(
     index: usize,
-    spokes: RingSpokes,
     geometry: PreviewGeometry,
     entry: &ActionRingItem,
+    color: Option<RingColor>,
     selected: bool,
     view: &Entity<ActionRingPanel>,
     pal: Palette,
@@ -1678,15 +2104,17 @@ fn slot_button(
     } else {
         metrics.slot
     };
-    let (left, top) = spokes.placement(index, geometry.canvas, metrics.radius, slot_size);
+    let (left, top) = geometry
+        .spokes
+        .placement(index, geometry.canvas, metrics.radius, slot_size);
     let label = entry_caption(entry).to_string();
     let accessible_label = label.clone();
     let selected_view = view.clone();
-    let drop_view = view.clone();
-    let glyph = if selected {
-        pal.text_primary
-    } else {
-        pal.text_muted
+    let glyph = match color {
+        Some(_) if selected => color::neutral(1.0, 1.0),
+        Some(color) => color::ring_ink(color, pal.control),
+        None if selected => pal.text_primary,
+        None => pal.text_muted,
     };
     let face = slot_face(
         entry_icon_path(entry),
@@ -1695,7 +2123,7 @@ fn slot_button(
         glyph,
     );
     let folder = entry.is_folder();
-    let dragged = DraggedRingItem::new(index, entry, pal);
+    let dragged = DraggedRingItem::new(index, entry, color, pal);
 
     BaseButton::new(("action-ring-slot", index))
         .debug_selector(move || format!("ring-slot-{index}"))
@@ -1709,33 +2137,31 @@ fn slot_button(
         .justify_center()
         .rounded_full()
         .border_2()
-        .border_color(if selected {
-            theme::accent()
-        } else if folder {
-            pal.text_muted
-        } else {
-            pal.border
-        })
-        .bg(if selected {
-            theme::accent_tint()
-        } else {
-            pal.control
+        .map(|slot| match color {
+            Some(color) => colored_slot(slot, color, selected, folder, pal),
+            None => slot
+                .border_color(if selected {
+                    theme::accent()
+                } else if folder {
+                    pal.text_muted
+                } else {
+                    pal.border
+                })
+                .bg(if selected {
+                    theme::accent_tint()
+                } else {
+                    pal.control
+                })
+                .pressable_fill(selected, pal),
         })
         .text_color(glyph)
         .cursor_pointer()
         .accessibility_label(accessible_label)
         .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
         .child(face)
-        .pressable_fill(selected, pal)
         .focus_visible(move |style| style.focus_ring(pal))
         .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-        .drag_over::<DraggedRingItem>(|style, _, _, _| {
-            style.border_color(theme::accent()).bg(theme::accent_tint())
-        })
-        .on_drop(move |dragged: &DraggedRingItem, _, cx| {
-            let from = dragged.index;
-            drop_view.update(cx, |panel, cx| panel.move_item(from, index, cx));
-        })
+        .map(|item| drops_on(item, DropPlace { index, folder }, view))
         .on_click(move |event, _, cx| {
             // A second click on a selected folder, or a double click, opens it.
             let opens = folder && (selected || event.click_count() > 1);
@@ -1806,7 +2232,7 @@ fn new_item_row(count: usize, view: &Entity<ActionRingPanel>, pal: Palette) -> i
 }
 
 fn item_list(
-    items: &[ActionRingItem],
+    ItemLevel { items, around }: ItemLevel<'_>,
     selected: Option<usize>,
     view: &Entity<ActionRingPanel>,
     pal: Palette,
@@ -1827,6 +2253,7 @@ fn item_list(
                 index,
                 items.len(),
                 entry,
+                entry.color_within(around),
                 selected == Some(index),
                 view,
                 pal,
@@ -1838,18 +2265,19 @@ fn item_row(
     index: usize,
     count: usize,
     entry: &ActionRingItem,
+    color: Option<RingColor>,
     selected: bool,
     view: &Entity<ActionRingPanel>,
     pal: Palette,
 ) -> impl IntoElement {
     let folder = entry.is_folder();
     let caption = entry_caption(entry);
-    let dragged = DraggedRingItem::new(index, entry, pal);
-    let (click_view, drop_view, select_view) = (view.clone(), view.clone(), view.clone());
-    let glyph = if selected {
-        pal.text_primary
-    } else {
-        pal.text_muted
+    let dragged = DraggedRingItem::new(index, entry, color, pal);
+    let (click_view, select_view) = (view.clone(), view.clone());
+    let glyph = match color {
+        Some(color) => color::ring_ink(color, pal.control),
+        None if selected => pal.text_primary,
+        None => pal.text_muted,
     };
     h_flex()
         .id(("ring-item-row", index))
@@ -1874,13 +2302,7 @@ fn item_row(
         .cursor_pointer()
         .when(!selected, |row| row.hover(|row| row.bg(pal.control_hover)))
         .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-        .drag_over::<DraggedRingItem>(|style, _, _, _| {
-            style.border_color(theme::accent()).bg(theme::accent_tint())
-        })
-        .on_drop(move |dragged: &DraggedRingItem, _, cx| {
-            let from = dragged.index;
-            drop_view.update(cx, |panel, cx| panel.move_item(from, index, cx));
-        })
+        .map(|item| drops_on(item, DropPlace { index, folder }, view))
         .on_click(move |event, _, cx| {
             let opens = folder && event.click_count() > 1;
             click_view.update(cx, |panel, cx| panel.click_item(index, opens, cx));
@@ -1978,12 +2400,16 @@ fn move_buttons(index: usize, count: usize, view: &Entity<ActionRingPanel>) -> i
 }
 
 /// The built-in icon a slot shows when it has no picture.
-fn entry_icon_path(entry: &ActionRingItem) -> &'static str {
-    match (entry.custom_icon(), entry.action()) {
+fn entry_icon_path(entry: &ActionRingItem) -> SharedString {
+    if let Some(path) = entry.lucide_icon().and_then(lucide::asset_path) {
+        return path;
+    }
+    let path = match (entry.custom_icon(), entry.action()) {
         (Some(icon), _) => icon.asset_path(),
         (None, Some(action)) => action_icon_path(action),
         (None, None) => ActionRingIcon::Folder.asset_path(),
-    }
+    };
+    path.into()
 }
 
 /// The name a slot shows in the preview: the label the user gave it,

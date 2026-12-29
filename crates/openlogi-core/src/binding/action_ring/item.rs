@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{ActionRingIcon, RingAction};
+use super::{ActionRingIcon, LucideIcon, RingAction, RingColor};
 use crate::binding::Action;
 
 /// What an [`ActionRingItem`] does when chosen.
@@ -14,6 +14,13 @@ pub enum ActionRingItemKind {
     Folder(Vec<ActionRingItem>),
 }
 
+/// The icon a user chose for an item: one or the other, never both.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ChosenIcon {
+    BuiltIn(ActionRingIcon),
+    Lucide(LucideIcon),
+}
+
 /// One populated position of an Actions Ring.
 ///
 /// Keeping the action (or folder) and its presentation overrides in one value
@@ -22,14 +29,16 @@ pub enum ActionRingItemKind {
 ///
 /// In TOML an action item is `{ action = "Copy" }` and a folder is
 /// `{ label = "Browser", folder = [ { action = "NewTab" }, ... ] }`; both
-/// take the optional `icon`, `image` and `label` overrides.
+/// take the optional `icon` (or `lucide`, an icon by its Lucide name),
+/// `image`, `label` and `color` overrides.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "ItemRepr", into = "ItemRepr")]
 pub struct ActionRingItem {
     kind: ActionRingItemKind,
-    icon: Option<ActionRingIcon>,
+    icon: Option<ChosenIcon>,
     image: Option<String>,
     label: Option<String>,
+    color: Option<RingColor>,
 }
 
 /// Why a stored ring item could not be read.
@@ -50,10 +59,15 @@ struct ItemRepr {
     action: Option<RingAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     icon: Option<ActionRingIcon>,
+    /// Wins over `icon` in a file that holds both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lucide: Option<LucideIcon>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     image: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    color: Option<RingColor>,
     /// Last: TOML writes an array of tables after the item's plain keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     folder: Option<Vec<ActionRingItem>>,
@@ -71,9 +85,13 @@ impl TryFrom<ItemRepr> for ActionRingItem {
         };
         Ok(Self {
             kind,
-            icon: repr.icon,
+            icon: repr
+                .lucide
+                .map(ChosenIcon::Lucide)
+                .or_else(|| repr.icon.map(ChosenIcon::BuiltIn)),
             image: repr.image,
             label: repr.label,
+            color: repr.color,
         })
     }
 }
@@ -84,11 +102,18 @@ impl From<ActionRingItem> for ItemRepr {
             ActionRingItemKind::Action(action) => (Some(action), None),
             ActionRingItemKind::Folder(items) => (None, Some(items)),
         };
+        let (icon, lucide) = match item.icon {
+            Some(ChosenIcon::BuiltIn(icon)) => (Some(icon), None),
+            Some(ChosenIcon::Lucide(icon)) => (None, Some(icon)),
+            None => (None, None),
+        };
         Self {
             action,
-            icon: item.icon,
+            icon,
+            lucide,
             image: item.image,
             label: item.label,
+            color: item.color,
             folder,
         }
     }
@@ -103,6 +128,7 @@ impl ActionRingItem {
             icon: None,
             image: None,
             label: None,
+            color: None,
         }
     }
 
@@ -114,6 +140,7 @@ impl ActionRingItem {
             icon: None,
             image: None,
             label: Some(label),
+            color: None,
         }
     }
 
@@ -154,17 +181,38 @@ impl ActionRingItem {
         matches!(self.kind, ActionRingItemKind::Folder(_))
     }
 
-    /// User-selected built-in icon, or `None` to derive it.
-    #[must_use]
-    pub const fn custom_icon(&self) -> Option<ActionRingIcon> {
-        self.icon
+    /// How many levels of folders this item opens: none for an action, one
+    /// for a folder of actions.
+    pub(super) fn folder_levels(&self) -> usize {
+        self.children().map_or(0, |items| {
+            1 + items.iter().map(Self::folder_levels).max().unwrap_or(0)
+        })
     }
 
-    /// The icon to draw when no [`Self::custom_image`] applies: the chosen
-    /// icon, else the action's own, else a folder.
+    /// User-selected built-in icon, or `None` when there is none.
+    #[must_use]
+    pub const fn custom_icon(&self) -> Option<ActionRingIcon> {
+        match &self.icon {
+            Some(ChosenIcon::BuiltIn(icon)) => Some(*icon),
+            Some(ChosenIcon::Lucide(_)) | None => None,
+        }
+    }
+
+    /// User-selected icon of the Lucide library, or `None` when there is
+    /// none.
+    #[must_use]
+    pub const fn lucide_icon(&self) -> Option<&LucideIcon> {
+        match &self.icon {
+            Some(ChosenIcon::Lucide(icon)) => Some(icon),
+            Some(ChosenIcon::BuiltIn(_)) | None => None,
+        }
+    }
+
+    /// The built-in icon to draw when neither [`Self::custom_image`] nor
+    /// [`Self::lucide_icon`] applies: the chosen icon, else the action's own, else a folder.
     #[must_use]
     pub fn icon(&self) -> ActionRingIcon {
-        self.icon.unwrap_or_else(|| match &self.kind {
+        self.custom_icon().unwrap_or_else(|| match &self.kind {
             ActionRingItemKind::Action(action) => ActionRingIcon::for_action(action.action()),
             ActionRingItemKind::Folder(_) => ActionRingIcon::Folder,
         })
@@ -184,16 +232,44 @@ impl ActionRingItem {
         self.label.as_deref()
     }
 
+    /// The color the user marked this item with, or `None`.
+    #[must_use]
+    pub const fn color(&self) -> Option<RingColor> {
+        self.color
+    }
+
+    /// The color this item is drawn in where `around` is what its folder is
+    /// drawn in: its own, else its folder's.
+    #[must_use]
+    pub fn color_within(&self, around: Option<RingColor>) -> Option<RingColor> {
+        self.color.or(around)
+    }
+
     pub(super) fn replace_action(&mut self, action: RingAction) {
         self.kind = ActionRingItemKind::Action(action);
     }
 
-    pub(super) const fn set_icon(&mut self, icon: Option<ActionRingIcon>) {
-        self.icon = icon;
+    /// A newly chosen icon takes the place of a picture, which would
+    /// otherwise keep covering it.
+    pub(super) fn set_icon(&mut self, icon: Option<ActionRingIcon>) {
+        self.icon = icon.map(ChosenIcon::BuiltIn);
+        if self.icon.is_some() {
+            self.image = None;
+        }
+    }
+
+    /// As [`Self::set_icon`], for an icon of the Lucide library.
+    pub(super) fn set_lucide_icon(&mut self, icon: LucideIcon) {
+        self.icon = Some(ChosenIcon::Lucide(icon));
+        self.image = None;
     }
 
     pub(super) fn set_image(&mut self, image: Option<String>) {
         self.image = image;
+    }
+
+    pub(super) const fn set_color(&mut self, color: Option<RingColor>) {
+        self.color = color;
     }
 
     pub(super) fn set_label(&mut self, label: Option<String>) {

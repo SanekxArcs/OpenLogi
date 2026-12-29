@@ -1,8 +1,10 @@
 use gpui::{TestAppContext, VisualTestContext, size};
 use openlogi_core::binding::{Action, KeyCombo, RingAction};
+use openlogi_core::color::Rgb;
 use openlogi_core::config::Config;
 
 use super::*;
+use crate::platform::launchable::LaunchableApp;
 use crate::services::assets::AssetResolver;
 use crate::state::Sources;
 
@@ -1075,4 +1077,274 @@ fn the_own_actions_fit_the_narrowest_card_in_ukrainian(cx: &mut TestAppContext) 
         );
     }
     rust_i18n::set_locale("en");
+}
+
+/// The actions inside the folder at `index` of the top level.
+fn folder_actions(cx: &mut VisualTestContext, index: usize) -> Vec<Action> {
+    ring_items(cx, None)[index]
+        .children()
+        .expect("a folder")
+        .iter()
+        .filter_map(|item| item.action().cloned())
+        .collect()
+}
+
+#[gpui::test]
+fn dropping_an_item_on_a_folder_puts_it_inside(cx: &mut TestAppContext) {
+    let _locale = crate::services::i18n::LOCALE_LOCK.lock().unwrap();
+    let (panel, cx) = draw_device_panel(cx);
+    click(cx, "ring-add-folder");
+
+    drag(cx, "ring-item-row-0", "ring-item-row-8");
+    assert_eq!(folder_actions(cx, 7), [Action::Cut]);
+    assert_eq!(
+        panel.read_with(cx, |panel, _| (panel.folder.clone(), panel.selected)),
+        (Vec::new(), Some(7)),
+        "the level stays open, with the folder that took the item selected"
+    );
+
+    // The same on the picture of the ring.
+    drag(cx, "ring-slot-0", "ring-slot-7");
+    assert_eq!(folder_actions(cx, 6), [Action::Cut, Action::Copy]);
+
+    // A folder still reorders when dropped on an action.
+    drag(cx, "ring-item-row-6", "ring-item-row-0");
+    assert_eq!(folder_actions(cx, 0), [Action::Cut, Action::Copy]);
+}
+
+#[gpui::test]
+fn an_item_dragged_out_of_a_folder_goes_one_level_up(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point};
+    let _locale = crate::services::i18n::LOCALE_LOCK.lock().unwrap();
+    let (panel, cx) = draw_device_panel(cx);
+    click(cx, "ring-add-folder");
+    drag(cx, "ring-item-row-0", "ring-item-row-8");
+    drag(cx, "ring-item-row-0", "ring-item-row-7");
+    click(cx, "ring-open-folder");
+    assert!(cx.debug_bounds("ring-way-out").is_none(), "nothing dragged");
+
+    // The way out shows only while an item is dragged.
+    let start = cx
+        .debug_bounds("ring-item-row-1")
+        .expect("the second item")
+        .center();
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        point(start.x + px(12.), start.y + px(12.)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let zone = cx
+        .debug_bounds("ring-way-out")
+        .expect("the way out shows during a drag")
+        .center();
+    cx.simulate_mouse_move(zone, MouseButton::Left, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_mouse_up(zone, MouseButton::Left, Modifiers::default());
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    assert_eq!(folder_actions(cx, 6), [Action::Cut]);
+    assert_eq!(top_actions(cx).last(), Some(&Action::Copy));
+    assert_eq!(
+        panel.read_with(cx, |panel, _| panel.folder.clone()),
+        vec![6],
+        "the folder stays open"
+    );
+    assert!(cx.debug_bounds("ring-way-out").is_none(), "the drag ended");
+    assert!(cx.debug_bounds("ring-add-item").is_some());
+
+    // The centre of the ring's picture, the way back up, takes items too;
+    // the last one leaves an empty folder ready for a new item.
+    drag(cx, "ring-slot-0", "ring-preview-centre");
+    assert!(folder_actions(cx, 6).is_empty());
+    assert_eq!(top_actions(cx).last(), Some(&Action::Cut));
+    assert_eq!(panel.read_with(cx, |panel, _| panel.selected), None);
+}
+
+#[gpui::test]
+fn a_full_folder_takes_no_more_items(cx: &mut TestAppContext) {
+    let _locale = crate::services::i18n::LOCALE_LOCK.lock().unwrap();
+    let (_, cx) = draw_device_panel(cx);
+    click(cx, "ring-add-folder");
+    cx.update(|_, cx| {
+        for _ in 0..MAX_RING_ITEMS {
+            let item = ActionRingItem::new(RingAction::new(Action::Undo).expect("a ring action"));
+            AppState::apply(cx, |state| state.add_action_ring_item(None, &[8], item).0);
+        }
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let before = ring_items(cx, None);
+
+    drag(cx, "ring-item-row-0", "ring-item-row-8");
+    assert_eq!(ring_items(cx, None), before);
+}
+
+#[gpui::test]
+fn an_icon_is_found_in_the_lucide_library_and_used(cx: &mut TestAppContext) {
+    let _locale = crate::services::i18n::LOCALE_LOCK.lock().unwrap();
+    let (_, cx) = draw_device_panel(cx);
+    look(cx);
+    assert!(cx.debug_bounds("ring-lucide-bike").is_none());
+
+    type_into(cx, "ring-icon-search", "bike");
+    click(cx, "ring-lucide-bike");
+    let lucide = |cx: &mut VisualTestContext| {
+        top_entry(cx).and_then(|item| item.lucide_icon().map(ToString::to_string))
+    };
+    assert_eq!(lucide(cx).as_deref(), Some("bike"));
+
+    type_into(cx, "ring-icon-search", "no such icon");
+    assert!(cx.debug_bounds("ring-icon-note").is_some());
+    assert!(cx.debug_bounds("ring-default-icon").is_none());
+
+    // With the search cleared, the icon in use stays in sight, and the
+    // action's own icon is one press away.
+    type_into(cx, "ring-icon-search", "");
+    assert!(cx.debug_bounds("ring-lucide-bike").is_some());
+    click(cx, "ring-default-icon");
+    assert_eq!(lucide(cx), None);
+}
+
+/// A color picked in the editor is the item's; the first swatch takes it off.
+#[gpui::test]
+fn a_color_is_picked_and_taken_off(cx: &mut TestAppContext) {
+    let _locale = crate::services::i18n::LOCALE_LOCK.lock().unwrap();
+    let (_, cx) = draw_device_panel(cx);
+    look(cx);
+
+    click(cx, "ring-color-4");
+    assert_eq!(
+        top_entry(cx).and_then(|item| item.color()),
+        Some(RingColor::Green)
+    );
+    click(cx, "ring-color-0");
+    assert_eq!(top_entry(cx).and_then(|item| item.color()), None);
+}
+
+/// Any other color is pasted into the picker, with its `#` or without, and
+/// goes to the item it was opened for.
+#[gpui::test]
+fn a_custom_color_is_pasted_as_hex(cx: &mut TestAppContext) {
+    let _locale = crate::services::i18n::LOCALE_LOCK.lock().unwrap();
+    let (panel, cx) = draw_device_panel(cx);
+    look(cx);
+    click(cx, "ring-color-4");
+
+    for (pasted, color) in [
+        ("#ff8800", Rgb::new(0xff, 0x88, 0x00)),
+        ("3366CC", Rgb::new(0x33, 0x66, 0xcc)),
+    ] {
+        click(cx, "ring-color-custom");
+        let field = cx.read(|cx| {
+            let picker = panel.read(cx).color_picker.as_ref().expect("drawn");
+            let state = picker.read(cx).state().read(cx);
+            assert!(state.is_open());
+            state.hex_input().clone()
+        });
+        cx.update(|window, cx| {
+            field.update(cx, |input, cx| input.focus(window, cx));
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(pasted.into()));
+        });
+        cx.simulate_keystrokes("secondary-a secondary-v enter");
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        assert_eq!(
+            top_entry(cx).and_then(|item| item.color()),
+            Some(RingColor::Custom(color)),
+            "{pasted}"
+        );
+    }
+}
+
+/// The whole row of colors stays inside the narrowest editor card.
+#[gpui::test]
+fn the_colors_fit_the_narrow_editor(cx: &mut TestAppContext) {
+    let _locale = crate::services::i18n::LOCALE_LOCK.lock().unwrap();
+    let (_, cx) = draw_device_panel(cx);
+    look(cx);
+    let card = cx.debug_bounds("ring-slot-editor").expect("editor");
+    let first = cx.debug_bounds("ring-color-0").expect("default swatch");
+    let last = cx.debug_bounds("ring-color-custom").expect("custom color");
+    assert!(
+        first.left() >= card.left() && last.right() <= card.right() && first.top() == last.top(),
+        "{first:?}..{last:?} in {card:?}"
+    );
+}
+
+/// Open the picker of installed applications over a list `discover` reads.
+fn open_app_picker(
+    panel: &Entity<ActionRingPanel>,
+    discover: fn() -> anyhow::Result<Vec<LaunchableApp>>,
+    cx: &mut VisualTestContext,
+) {
+    click(cx, "ring-more-actions-header");
+    click(cx, "ring-kind-open");
+    panel.update(cx, |panel, cx| {
+        let picker = panel.app_picker.as_ref().expect("the panel has rendered");
+        picker.update(cx, |picker, _| picker.discover = discover);
+    });
+    click(cx, "ring-choose-app");
+    cx.run_until_parked();
+    // The popup captures its anchor on one frame and paints on the next.
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// A picked application becomes the item's action under the name the list
+/// showed, not one derived from a target nobody can read.
+#[gpui::test]
+fn a_picked_application_opens_from_the_item(cx: &mut TestAppContext) {
+    let _locale = crate::services::i18n::LOCALE_LOCK.lock().unwrap();
+    let (panel, cx) = draw_device_panel(cx);
+    open_app_picker(
+        &panel,
+        || {
+            Ok(["Calculator", "Google Chrome"]
+                .map(|name| LaunchableApp {
+                    name: name.to_owned(),
+                    target: format!(r"shell:AppsFolder\{}!App", name.len()),
+                    location: String::new(),
+                })
+                .into())
+        },
+        cx,
+    );
+    assert!(cx.debug_bounds("ring-app-1").is_some(), "both are listed");
+
+    // The search field has the focus as the list opens.
+    cx.simulate_input("chrome");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("ring-app-1").is_none(), "one matches");
+    click(cx, "ring-app-0");
+
+    let target = ApplicationTarget::new(r"shell:AppsFolder\13!App", "Google Chrome");
+    assert_eq!(
+        top_entry(cx).and_then(|entry| entry.action().cloned()),
+        Some(Action::OpenApplication(target.expect("a valid target")))
+    );
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        cx.debug_bounds("ring-app-picker").is_none(),
+        "a pick closes the list"
+    );
+    assert_eq!(
+        own_value(&panel, OwnKind::Open, cx),
+        r"shell:AppsFolder\13!App"
+    );
+}
+
+#[gpui::test]
+fn an_unreadable_application_list_leaves_the_item_alone(cx: &mut TestAppContext) {
+    let _locale = crate::services::i18n::LOCALE_LOCK.lock().unwrap();
+    let (panel, cx) = draw_device_panel(cx);
+    open_app_picker(&panel, || Err(anyhow::anyhow!("no list")), cx);
+
+    assert!(cx.debug_bounds("ring-app-picker").is_some());
+    assert!(cx.debug_bounds("ring-app-0").is_none());
+    assert_eq!(
+        top_entry(cx).and_then(|entry| entry.action().cloned()),
+        Some(Action::Cut)
+    );
 }

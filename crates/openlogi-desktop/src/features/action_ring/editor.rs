@@ -8,18 +8,23 @@ use gpui::{
     div, prelude::FluentBuilder as _, px,
 };
 use gpui_kit::component::{
-    Disableable as _, Icon, IconName, Selectable as _,
+    Disableable as _, Icon, IconName, Selectable as _, Sizable as _, Size,
     button::{Button, ButtonGroup, ButtonVariants},
+    color_picker::ColorPicker,
     h_flex,
     input::InputState,
     v_flex,
 };
 use openlogi_core::binding::{
-    Action, ActionRingIcon, ActionRingItem, ApplicationTarget, Category, KeyCombo, RingAction,
+    Action, ActionRingIcon, ActionRingItem, ApplicationTarget, Category, KeyCombo, LucideIcon,
+    RingAction, RingColor,
 };
 
+use openlogi_ui::{color, lucide};
+
 use super::action_icons::action_icon_path;
-use super::{ActionRingPanel, SlotTarget, entry_caption};
+use super::app_picker::{AppPicker, app_picker_button};
+use super::{ActionRingPanel, ItemColorPicker, SlotTarget, entry_caption};
 use crate::features::binding_editor::{
     ActionOffer, Folding, PickFn, ShortcutError, ToggleFn, action_rows_with, fold_header,
     grouped_catalog,
@@ -27,7 +32,7 @@ use crate::features::binding_editor::{
 use crate::ui::action::localized_action_label;
 use crate::ui::components::control_input;
 use crate::ui::section::section_label;
-use crate::ui::theme::{self, Palette, SelectableStyle as _, Typography as _};
+use crate::ui::theme::{self, FocusRingStyle as _, Palette, SelectableStyle as _, Typography as _};
 
 /// Columns of the icon grid: as many 32 px icons as the card's narrowest
 /// width holds, so the grid spans the same width as the fields above it.
@@ -38,6 +43,13 @@ const COMMIT_MIN_W: f32 = 84.0;
 const RECORD_MIN_W: f32 = 84.0;
 /// One icon button's side; the grid's spacer cells match it.
 const ICON_CELL: f32 = 32.0;
+/// A color swatch's button and the disc inside it: the default and every
+/// preset fit one row of the narrowest card, with the custom color's control.
+const SWATCH_CELL: f32 = 25.0;
+const SWATCH_DISC: f32 = 17.0;
+/// Most icons a search shows, in full rows: past this, one more word finds
+/// the icon sooner than scrolling does.
+const MAX_FOUND_ICONS: usize = 8 * ICON_COLUMNS;
 
 /// Which half of an action item's editor shows: what it runs, or how the
 /// ring draws it. A folder runs nothing and a new item has no look yet, so
@@ -64,9 +76,17 @@ pub(super) struct SlotDrafts<'a> {
     pub(super) shortcut: &'a Entity<InputState>,
     pub(super) label: &'a Entity<InputState>,
     pub(super) image: &'a Entity<InputState>,
+    /// The Lucide library's search field.
+    pub(super) icon_search: &'a Entity<InputState>,
+    /// The picker of a color of the user's own.
+    pub(super) color_picker: &'a Entity<ItemColorPicker>,
+    /// The installed applications the Open kind offers.
+    pub(super) app_picker: &'a Entity<AppPicker>,
     /// The Record button's area; a recording lasts while focus stays in it.
     pub(super) shortcut_record_focus: &'a FocusHandle,
     pub(super) recording: bool,
+    /// Whether the color picker's control shows keyboard focus.
+    pub(super) color_focus_visible: bool,
     pub(super) shortcut_error: Option<ShortcutError>,
     pub(super) label_error: Option<ShortcutError>,
 }
@@ -75,6 +95,9 @@ pub(super) struct SlotDrafts<'a> {
 pub(super) struct EditorParts<'a> {
     pub(super) target: SlotTarget,
     pub(super) current: Option<&'a ActionRingItem>,
+    /// The color of the folder the item is in, which it takes without one of
+    /// its own.
+    pub(super) around: Option<RingColor>,
     pub(super) tab: EditorTab,
     pub(super) application_input: &'a Entity<InputState>,
     /// The catalog's search field and what it holds.
@@ -131,7 +154,9 @@ pub(super) fn action_library(
             )
         })
         .map(|card| match (tab, current) {
-            (EditorTab::Look, Some(item)) => card.child(look_tab(item, drafts, pal, cx)),
+            (EditorTab::Look, Some(item)) => {
+                card.child(look_tab(item, parts.around, drafts, pal, cx))
+            }
             _ => card.child(action_tab(parts, drafts, power_user, pal, cx)),
         })
 }
@@ -588,9 +613,10 @@ fn kind_switch(kind: OwnKind, view: &Entity<ActionRingPanel>, pal: Palette) -> B
         }))
 }
 
-/// How the ring draws the item: its name, icon and picture.
+/// How the ring draws the item: its name, color, icon and picture.
 fn look_tab(
     item: &ActionRingItem,
+    around: Option<RingColor>,
     drafts: &SlotDrafts<'_>,
     pal: Palette,
     cx: &App,
@@ -599,7 +625,8 @@ fn look_tab(
         .p(theme::CARD_PAD.rems())
         .gap_4()
         .child(name_editor(drafts, item, pal, cx))
-        .child(icon_editor(drafts.view, item, pal))
+        .child(color_editor(drafts, item, around, pal, cx))
+        .child(icon_editor(drafts, item, pal, cx))
         // Another way to set the look: its own group, as on the Action tab.
         .child(group(pal).child(image_editor(drafts.view, drafts.image, item, pal)))
 }
@@ -672,12 +699,211 @@ fn ring_hidden_actions() -> Vec<Action> {
         .collect()
 }
 
+/// The item's color: none of its own, which inside a colored folder means the
+/// folder's, one of the presets, or one of the user's own.
+fn color_editor(
+    drafts: &SlotDrafts<'_>,
+    item: &ActionRingItem,
+    around: Option<RingColor>,
+    pal: Palette,
+    cx: &App,
+) -> impl IntoElement {
+    let view = drafts.view;
+    let default_name = if around.is_some() {
+        tr!("action_ring.color_from_folder")
+    } else {
+        tr!("action_ring.color_none")
+    };
+    let swatches = std::iter::once((None, default_name)).chain(
+        RingColor::PRESETS
+            .into_iter()
+            .map(|color| (Some(color), rust_i18n::t!(color.translation_key()).into())),
+    );
+    field(tr!("action_ring.color"), false, pal).child(
+        h_flex()
+            .debug_selector(|| "ring-color-row".into())
+            .justify_between()
+            .children(swatches.enumerate().map(|(index, (color, name))| {
+                color_swatch(index, color, around, name, item.color() == color, pal).on_click({
+                    let view = view.clone();
+                    move |_, _, cx| {
+                        view.update(cx, |panel, cx| panel.commit_color(color, cx));
+                    }
+                })
+            }))
+            .child(custom_color(drafts, item.color(), pal, cx)),
+    )
+}
+
+/// The control that opens the color picker: the item's own color when it is
+/// none of the presets, else a palette. Square, so it does not read as one
+/// more preset.
+fn custom_color(
+    drafts: &SlotDrafts<'_>,
+    color: Option<RingColor>,
+    pal: Palette,
+    cx: &App,
+) -> impl IntoElement {
+    let custom = match color {
+        Some(color @ RingColor::Custom(_)) => Some(color),
+        _ => None,
+    };
+    let name = tr!("lighting.custom_color");
+    let label = custom.map_or_else(|| name.to_string(), |color| format!("{name} {color}"));
+    div()
+        .debug_selector(|| "ring-color-custom".into())
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(SWATCH_CELL))
+        .rounded(pal.control_radius)
+        .border_2()
+        .border_color(if custom.is_some() {
+            pal.text_primary
+        } else {
+            gpui::transparent_black()
+        })
+        .when(drafts.color_focus_visible, |frame| frame.focus_ring(pal))
+        .child(
+            ColorPicker::new(drafts.color_picker.read(cx).state())
+                .with_size(Size::Size(px(SWATCH_DISC)))
+                .accessibility_label(label)
+                .when(custom.is_none(), |picker| picker.icon(IconName::Palette)),
+        )
+}
+
+/// One choice of the color row. The chosen one is ringed; the default is
+/// crossed, over the folder's color when it takes that.
+fn color_swatch(
+    index: usize,
+    color: Option<RingColor>,
+    around: Option<RingColor>,
+    name: SharedString,
+    selected: bool,
+    pal: Palette,
+) -> Button {
+    let shown = color
+        .or(around)
+        .map(|color| color::ring_ink(color, pal.panel));
+    let face = match (color, shown) {
+        (Some(_), Some(ink)) => div()
+            .size(px(SWATCH_DISC))
+            .rounded_full()
+            .bg(ink)
+            .into_any_element(),
+        (_, shown) => Icon::empty()
+            .path(ActionRingIcon::Ban.asset_path())
+            .size(px(SWATCH_DISC))
+            .text_color(shown.unwrap_or(pal.text_muted))
+            .into_any_element(),
+    };
+    Button::new(("ring-color", index))
+        .debug_selector(move || format!("ring-color-{index}"))
+        .ghost()
+        .size(px(SWATCH_CELL))
+        .p_0()
+        .rounded(px(SWATCH_CELL / 2.0))
+        .selected(selected)
+        .when(selected, |swatch| {
+            swatch
+                .border_2()
+                .border_color(pal.text_primary)
+                .bg(gpui::transparent_black())
+        })
+        .accessibility_label(name.clone())
+        .tooltip(name)
+        .child(face)
+}
+
+/// The item's icon: the built-in ones, or, while its search field holds a
+/// query, the icons of the whole Lucide library that match.
 fn icon_editor(
+    drafts: &SlotDrafts<'_>,
+    item: &ActionRingItem,
+    pal: Palette,
+    cx: &App,
+) -> impl IntoElement {
+    let query = drafts.icon_search.read(cx).value();
+    let searching = !query.trim().is_empty();
+    let found = lucide::search(&query);
+    let chosen = item.lucide_icon();
+    let cells = if searching {
+        found
+            .iter()
+            .take(MAX_FOUND_ICONS)
+            .map(|icon| lucide_button(drafts.view, icon, chosen == Some(*icon), pal))
+            .collect()
+    } else {
+        built_in_icons(drafts.view, item, pal)
+    };
+    let note = if searching && found.is_empty() {
+        Some(tr!("action_ring.no_matching_icons"))
+    } else if found.len() > MAX_FOUND_ICONS {
+        Some(tr!(
+            "action_ring.more_icons",
+            shown => MAX_FOUND_ICONS,
+            total => found.len()
+        ))
+    } else {
+        None
+    };
+    field(tr!("action_ring.icon"), false, pal)
+        .child(
+            div().debug_selector(|| "ring-icon-search".into()).child(
+                control_input(drafts.icon_search)
+                    .prefix(Icon::new(IconName::Search).text_color(pal.text_muted))
+                    .cleanable(true),
+            ),
+        )
+        .child(icon_grid(cells))
+        .when_some(note, |editor, note| {
+            editor.child(
+                div()
+                    .debug_selector(|| "ring-icon-note".into())
+                    .text_caption()
+                    .text_color(pal.text_muted)
+                    .child(note),
+            )
+        })
+}
+
+/// One icon of the Lucide library, named in its tooltip as the library
+/// names it.
+fn lucide_button(
+    view: &Entity<ActionRingPanel>,
+    icon: &LucideIcon,
+    selected: bool,
+    pal: Palette,
+) -> gpui::AnyElement {
+    let (view, picked) = (view.clone(), icon.clone());
+    let id = SharedString::from(format!("ring-lucide-{icon}"));
+    let selector = id.to_string();
+    icon_button(
+        id,
+        lucide::asset_path(icon).unwrap_or_default(),
+        icon.to_string(),
+        selected,
+        pal,
+    )
+    .debug_selector(move || selector.clone())
+    .on_click(move |_, _, cx| {
+        view.update(cx, |panel, cx| panel.commit_lucide_icon(picked.clone(), cx));
+    })
+    .into_any_element()
+}
+
+/// The action's own icon, the Lucide icon in use if there is one, and every
+/// built-in icon.
+fn built_in_icons(
     view: &Entity<ActionRingPanel>,
     item: &ActionRingItem,
     pal: Palette,
-) -> impl IntoElement {
+) -> Vec<gpui::AnyElement> {
     let current = item.custom_icon();
+    let chosen = item
+        .lucide_icon()
+        .map(|icon| lucide_button(view, icon, true, pal));
     let default_path = match item.action() {
         Some(action) => action_icon_path(action),
         None => ActionRingIcon::Folder.asset_path(),
@@ -687,13 +913,14 @@ fn icon_editor(
         "ring-default-icon",
         default_path,
         tr!("action_ring.use_action_icon"),
-        current.is_none(),
+        current.is_none() && chosen.is_none(),
         pal,
     )
     .debug_selector(|| "ring-default-icon".into())
     .on_click(move |_, _, cx| commit_icon(&default_view, None, cx));
     let view = view.clone();
-    let cells: Vec<gpui::AnyElement> = std::iter::once(default.into_any_element())
+    std::iter::once(default.into_any_element())
+        .chain(chosen)
         .chain(
             ActionRingIcon::ALL
                 .into_iter()
@@ -712,8 +939,10 @@ fn icon_editor(
                     .into_any_element()
                 }),
         )
-        .collect();
+        .collect()
+}
 
+fn icon_grid(cells: Vec<gpui::AnyElement>) -> impl IntoElement {
     // Rows spread edge to edge, so the first and last columns sit on the
     // fields' edges; a short last row is filled out with empty cells to
     // keep its icons in their columns.
@@ -727,12 +956,10 @@ fn icon_editor(
         rows.push(h_flex().justify_between().children(row));
     }
 
-    field(tr!("action_ring.icon"), false, pal).child(
-        v_flex()
-            .debug_selector(|| "ring-icon-grid".into())
-            .gap_1()
-            .children(rows),
-    )
+    v_flex()
+        .debug_selector(|| "ring-icon-grid".into())
+        .gap_1()
+        .children(rows)
 }
 
 /// A picture of the user's own (SVG, PNG or JPEG) drawn in place of the
@@ -795,7 +1022,7 @@ fn image_editor(
 
 fn icon_button(
     id: impl Into<gpui::ElementId>,
-    path: &'static str,
+    path: impl Into<SharedString>,
     label: impl Into<SharedString>,
     selected: bool,
     pal: Palette,
@@ -943,6 +1170,9 @@ fn own_action_editor(
                 // clear.
                 .child(control_input(input).cleanable(kind != OwnKind::Shortcut)),
         )
+        .when(kind == OwnKind::Open, |editor| {
+            editor.child(application_sources(drafts, pal))
+        })
         .when(recording && kind == OwnKind::Shortcut, |editor| {
             editor.child(
                 div()
@@ -1011,6 +1241,27 @@ fn own_action_editor(
                             commit_view.update(cx, |panel, cx| panel.submit_own(kind, cx));
                         }),
                 ),
+        )
+}
+
+/// The ways to find what to open without typing its path: the installed
+/// applications, and the system's file dialog. A pick is the item's action at
+/// once, like a pick from the catalog.
+fn application_sources(drafts: &SlotDrafts<'_>, pal: Palette) -> impl IntoElement {
+    let browse = drafts.view.clone();
+    h_flex()
+        .flex_wrap()
+        .gap_2()
+        .child(app_picker_button(drafts.view, drafts.app_picker, pal))
+        .child(
+            Button::new("ring-browse-app")
+                .debug_selector(|| "ring-browse-app".into())
+                .compact()
+                .icon(Icon::new(IconName::FolderOpen))
+                .label(tr!("action_ring.browse"))
+                .on_click(move |_, window, cx| {
+                    browse.update(cx, |_, cx| ActionRingPanel::browse_application(window, cx));
+                }),
         )
 }
 

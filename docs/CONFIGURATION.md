@@ -680,6 +680,12 @@ the desktop app, the mouse button's **Custom shortcut** editor takes an
 optional **Name** beside the chord, for a tapped and a held shortcut alike.
 `TapKeyHoldingModifiers` and `HoldModifier` have no name.
 
+In the desktop app, an **Actions Ring** item's **Open** action fills in the
+target for you: **Choose app** lists the installed applications and **Browse…**
+picks a file. On Windows the list is the Start menu's, Store apps included. An
+application without a plain path is saved as `shell:AppsFolder\<app ID>`, which
+Windows opens like any other path.
+
 On Linux, `OpenApplication` decides how to run `path` in this order:
 
 - A URL (`scheme://…`) goes to `xdg-open`.
@@ -816,9 +822,16 @@ Top = { action = { CustomShortcut = "Cmd+Shift+P" }, icon = "Keyboard", label = 
 
 `ShowActionsRing` is rejected inside a ring slot to prevent recursive rings.
 In the desktop app, the slot editor's **Name** field sets `label` (a blank
-name restores the action's own) and the icon picker sets `icon`. A slot's
+name restores the action's own) and the icon picker sets `icon`, or `lucide`
+for an icon found by its [Lucide](https://lucide.dev/icons) name, such as
+`lucide = "calendar-heart"`. A slot's
 `label` is shown verbatim; without one, the ring shows the shortcut's own
 `label`, else the action's name in the overlay's language.
+
+The **Color** row sets `color`, one of `red`, `orange`, `yellow`, `green`,
+`teal`, `blue`, `purple` or `pink`, or any other as `"#rrggbb"`. The ring may
+draw a shade lighter or darker than yours so the icon stays readable. A
+folder's color also applies to the items inside it that have none of their own.
 
 The ring chooses a slot by direction. A slot lights up as soon as the pointer
 leaves the centre circle. Inside the circle nothing is chosen: a click there,

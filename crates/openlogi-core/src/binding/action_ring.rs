@@ -13,11 +13,15 @@ use thiserror::Error;
 use super::Action;
 use crate::app::{AppAliases, overlay_for, profile_key_for};
 
+mod color;
 mod icon;
 mod item;
+mod lucide;
 
+pub use color::{RingColor, RingColorParseError};
 pub use icon::ActionRingIcon;
 pub use item::{ActionRingItem, ActionRingItemError, ActionRingItemKind};
+pub use lucide::{LucideIcon, LucideIconError};
 
 /// Most items one ring level holds. Past this the slots crowd each other even
 /// on the largest ring.
@@ -227,6 +231,16 @@ impl ActionRingLayout {
         self.level(folders)?.get(usize::from(*last))
     }
 
+    /// The color the item at `path` is drawn in: its own, else the nearest
+    /// folder's around it that has one. For the empty path, the top level's:
+    /// none.
+    #[must_use]
+    pub fn color_at(&self, path: &[u16]) -> Option<RingColor> {
+        (1..=path.len())
+            .filter_map(|depth| self.item(&path[..depth]))
+            .fold(None, |around, item| item.color_within(around))
+    }
+
     fn item_mut(&mut self, path: &[u16]) -> Option<&mut ActionRingItem> {
         let (last, folders) = path.split_last()?;
         self.level_mut(folders)?.get_mut(usize::from(*last))
@@ -249,14 +263,13 @@ impl ActionRingLayout {
         }
     }
 
-    /// Whether the level `folder` opens can take another item, and a folder
-    /// another level of nesting.
+    /// Whether the level `folder` opens can take `item`: it has room, and the
+    /// folders `item` brings along stay within [`MAX_RING_DEPTH`].
     #[must_use]
     pub fn can_add(&self, folder: &[u16], item: &ActionRingItem) -> bool {
-        let depth_left = MAX_RING_DEPTH.saturating_sub(folder.len() + 1);
         self.level(folder)
             .is_some_and(|items| items.len() < MAX_RING_ITEMS)
-            && (!item.is_folder() || depth_left > 0)
+            && folder.len() + 1 + item.folder_levels() <= MAX_RING_DEPTH
     }
 
     /// Append `item` to the level `folder` opens and return its path, or
@@ -313,6 +326,39 @@ impl ActionRingLayout {
         Some(moved)
     }
 
+    /// Whether [`Self::move_into`] can move the item at `path` to the level
+    /// `folder` opens: another level than its own, not inside the item
+    /// itself, and one with room for it, as [`Self::can_add`] says.
+    #[must_use]
+    pub fn can_move_into(&self, path: &[u16], folder: &[u16]) -> bool {
+        self.item(path).is_some_and(|item| {
+            !folder.starts_with(path)
+                && path[..path.len() - 1] != *folder
+                && self.can_add(folder, item)
+        })
+    }
+
+    /// Move the item at `path`, with everything inside it, to the end of the
+    /// level `folder` opens and return its new path. `None`, with nothing
+    /// moved, when [`Self::can_move_into`] refuses it.
+    pub fn move_into(&mut self, path: &[u16], folder: &[u16]) -> Option<ActionRingPath> {
+        if !self.can_move_into(path, folder) {
+            return None;
+        }
+        let item = self.remove(path)?;
+        let mut folder = folder.to_vec();
+        // The way to `folder` may lead through a later sibling of the item,
+        // which closed up into the gap.
+        let (last, siblings) = path.split_last()?;
+        if folder.starts_with(siblings)
+            && let Some(step) = folder.get_mut(siblings.len())
+            && *step > *last
+        {
+            *step -= 1;
+        }
+        self.push(&folder, item)
+    }
+
     /// Make the item at `path` run `action`, keeping its icon, picture and
     /// name. A folder at `path` becomes an action and loses its contents.
     pub fn set_action(&mut self, path: &[u16], action: RingAction) {
@@ -328,10 +374,24 @@ impl ActionRingLayout {
         }
     }
 
+    /// Set an icon of the Lucide library for the item at `path`.
+    pub fn set_lucide_icon(&mut self, path: &[u16], icon: LucideIcon) {
+        if let Some(item) = self.item_mut(path) {
+            item.set_lucide_icon(icon);
+        }
+    }
+
     /// Set the picture drawn for the item at `path`, or none.
     pub fn set_image(&mut self, path: &[u16], image: Option<String>) {
         if let Some(item) = self.item_mut(path) {
             item.set_image(image);
+        }
+    }
+
+    /// Mark the item at `path` with `color`, or with none of its own.
+    pub fn set_color(&mut self, path: &[u16], color: Option<RingColor>) {
+        if let Some(item) = self.item_mut(path) {
+            item.set_color(color);
         }
     }
 

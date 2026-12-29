@@ -12,6 +12,7 @@ use std::time::Duration;
 use openlogi_core::action_ring::DISPLAY_LIFETIME;
 use openlogi_core::binding::{
     Action, ActionRingItem, ActionRingItemKind, ActionRingLayout, ActionRingPath, ActionRingSize,
+    RingColor,
 };
 use openlogi_hid::DeviceRoute;
 use openlogi_ipc::{
@@ -187,6 +188,7 @@ impl ActionRingManager {
         let mut hoverable = std::collections::BTreeSet::new();
         let items = snapshot(
             &spec.layout.items,
+            None,
             &mut Vec::new(),
             &mut actions,
             &mut hoverable,
@@ -386,9 +388,11 @@ impl ActionRingManager {
 }
 
 /// The overlay's view of `items`, recording each runnable item's action and
-/// every item's path on the way. `path` is the folder being walked.
+/// every item's path on the way. `path` is the folder being walked and
+/// `around` the color it is drawn in.
 fn snapshot(
     items: &[ActionRingItem],
+    around: Option<RingColor>,
     path: &mut Vec<u16>,
     actions: &mut BTreeMap<ActionRingPath, Action>,
     hoverable: &mut std::collections::BTreeSet<ActionRingPath>,
@@ -399,6 +403,7 @@ fn snapshot(
             break;
         };
         path.push(index);
+        let color = item.color_within(around);
         hoverable.insert(path.clone());
         let (mut presentation, children) = match item.kind() {
             ActionRingItemKind::Action(action) => {
@@ -406,7 +411,7 @@ fn snapshot(
                 (crate::action_feedback::describe(action.action()), None)
             }
             ActionRingItemKind::Folder(inner) => {
-                let children = snapshot(inner, path, actions, hoverable);
+                let children = snapshot(inner, color, path, actions, hoverable);
                 let presentation = openlogi_ipc::ActionRingPresentation {
                     label: String::new(),
                     literal: true,
@@ -430,6 +435,8 @@ fn snapshot(
             presentation,
             image: item.custom_image().map(str::to_owned),
             children,
+            lucide: item.lucide_icon().cloned(),
+            color,
         });
         path.pop();
     }
@@ -589,6 +596,18 @@ mod tests {
             Some("New Tab")
         );
         assert_eq!(invocation.widest_level(), 9);
+    }
+
+    #[test]
+    fn a_folders_color_reaches_the_items_inside_it() {
+        let manager = ActionRingManager::default();
+        let mut spec = folder_spec();
+        spec.layout.set_color(&[8], Some(RingColor::Green));
+        let invocation = manager.begin(spec);
+        let color = |path: &[u16]| invocation.node(path).and_then(|node| node.color);
+        assert_eq!(color(&[8]), Some(RingColor::Green));
+        assert_eq!(color(&[8, 0]), Some(RingColor::Green));
+        assert_eq!(color(&[0]), None);
     }
 
     #[test]

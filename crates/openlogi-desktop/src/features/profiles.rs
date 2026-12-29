@@ -13,7 +13,8 @@ use gpui_kit::component::{
 };
 use openlogi_core::app::{AppAliases, profile_key_for};
 
-pub(crate) use self::catalog::{AppCatalogPicker, ProfileIconCache};
+pub(crate) use self::catalog::{AppCatalogPicker, ApplicationIconState, ProfileIconCache};
+pub(crate) use self::picker::{app_list, app_row, catalog_message};
 use self::shell::ProfileScopeShell;
 use crate::state::{AppState, DeviceKey};
 use crate::ui::theme::{self, Typography as _};

@@ -35,7 +35,7 @@ use bincode::Options;
 use openlogi_core::app::ForegroundApp;
 use openlogi_core::binding::{
     Action, ActionRingIcon, ActionRingSize, ButtonId, GKey, GKeyProfile, GKeySlot,
-    GestureDirection, GridKey, GridSlot, KeyCombo, KeypadPage, ModeKey,
+    GestureDirection, GridKey, GridSlot, KeyCombo, KeypadPage, LucideIcon, ModeKey, RingColor,
 };
 use openlogi_core::config::{
     ConfigRevision, FlowPeerName, FlowPublicKey, Lighting, ScrollResolution,
@@ -653,12 +653,14 @@ fn action_ring_types() {
                 },
                 image: None,
                 children: None,
+                lucide: None,
+                color: None,
             }],
             language: Some("fr".to_string()),
             size: ActionRingSize::Large,
         },
         // The size is one trailing byte after the locale.
-        "2a010343757400070000000102667202",
+        "2a0103437574000700000000000102667202",
     );
     // The literal flag is one byte between label and icon.
     assert_wire(
@@ -672,7 +674,7 @@ fn action_ring_types() {
     );
     assert_wire(&ActionRingSize::Small, "00");
     assert_wire(&ActionRingSize::Large, "02");
-    // A folder carries its items after its picture.
+    // A folder carries its items after its picture, then its Lucide icon and color.
     assert_wire(
         &ActionRingNode {
             presentation: ActionRingPresentation {
@@ -683,8 +685,10 @@ fn action_ring_types() {
             },
             image: Some("a".to_string()),
             children: Some(Vec::new()),
+            lucide: Some(LucideIcon::try_new("bike").expect("a valid name")),
+            color: Some(RingColor::Green),
         },
-        "000129000101610100",
+        "000129000101610100010462696b650105677265656e",
     );
     assert_wire(&ActionRingIcon::Keyboard, "07");
     assert_wire(

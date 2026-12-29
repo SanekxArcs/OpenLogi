@@ -18,6 +18,7 @@ use openlogi_core::binding::{ActionRingIcon, ActionRingPath, ActionRingSize, Rin
 use openlogi_ipc::{ActionRingInvocation, ActionRingNode};
 use openlogi_ui::action_icons::RING_CANCEL_ICON;
 use openlogi_ui::color::{self, neutral};
+use openlogi_ui::lucide;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -169,12 +170,7 @@ impl RingColors {
     }
 }
 
-/// The accent deepened for a selected slot: the brand lightness sits too close
-/// to the white glyph it carries, so the fill drops to `0.48` and the ring
-/// around it rises to `0.78`. Both keep the brand hue and saturation, and read
-/// the same over light and dark desktops.
-const SELECTED_FILL_L: f32 = 0.48;
-const SELECTED_BORDER_L: f32 = 0.78;
+/// A selected slot's glyph, on its [`color::ring_fill`].
 const SELECTED_GLYPH: Hsla = neutral(1.0, 1.0);
 /// The selected slot's glow at its edge, as a share of the fill.
 const SELECTED_GLOW_ALPHA: f32 = 0.55;
@@ -188,7 +184,13 @@ const LABEL_SHADOW: Hsla = neutral(0.0, 0.22);
 /// See [`Geometry::footprint`].
 const FOOTPRINT_FILL: Hsla = neutral(0.5, 0.01);
 
-/// The beam's accent opacity where it leaves the centre and where it meets
+/// The rim of a resting slot, as a share of its ink. A folder's is stronger, so
+/// it reads as more than one action; a colored action's is a hint of its hue.
+const FOLDER_RIM_ALPHA: f32 = 0.35;
+const COLORED_FOLDER_RIM_ALPHA: f32 = 0.85;
+const COLORED_RIM_ALPHA: f32 = 0.45;
+
+/// The beam's opacity where it leaves the centre and where it meets
 /// the slot: it gathers toward the slot it points at.
 const BEAM_ALPHA_AT_CENTRE: f32 = 0.08;
 const BEAM_ALPHA_AT_SLOT: f32 = 0.38;
@@ -231,16 +233,15 @@ fn beam((x, y): (f32, f32), geometry: Geometry) -> [Point<Pixels>; 4] {
 }
 
 /// The beam drawn under the highlighted slot in the direction `offset`,
-/// over the whole panel.
-fn beam_element(offset: (f32, f32), geometry: Geometry) -> impl IntoElement {
+/// over the whole panel, in that slot's `fill`.
+fn beam_element(offset: (f32, f32), fill: Hsla, geometry: Geometry) -> impl IntoElement {
     let (x, y) = offset;
     // A gradient's angle starts at the top and turns clockwise.
     let toward_slot = x.atan2(-y).to_degrees().rem_euclid(360.0);
-    let accent = color::accent_at_lightness(SELECTED_FILL_L);
     let fill = linear_gradient(
         toward_slot,
-        linear_color_stop(accent.alpha(BEAM_ALPHA_AT_CENTRE), 0.0),
-        linear_color_stop(accent.alpha(BEAM_ALPHA_AT_SLOT), 1.0),
+        linear_color_stop(fill.alpha(BEAM_ALPHA_AT_CENTRE), 0.0),
+        linear_color_stop(fill.alpha(BEAM_ALPHA_AT_SLOT), 1.0),
     );
     canvas(
         |_, _, _| {},
@@ -492,6 +493,7 @@ impl ActiveRing {
     ) -> gpui::AnyElement {
         let selected = self.hovered == Some(index);
         let geometry = self.geometry();
+        let ink = node.color.map(|color| color::ring_ink(color, colors.slot));
         let (size, glyph_size, glyph) = if selected {
             (
                 geometry.selected_slot,
@@ -499,7 +501,7 @@ impl ActiveRing {
                 SELECTED_GLYPH,
             )
         } else {
-            (geometry.slot, geometry.glyph, colors.glyph)
+            (geometry.slot, geometry.glyph, ink.unwrap_or(colors.glyph))
         };
         // A hovered slot grows around the centre it rests on.
         let (left, top) = self
@@ -511,7 +513,12 @@ impl ActiveRing {
                 .rounded_sm()
                 .into_any_element(),
             None => svg()
-                .path(node.presentation.icon.asset_path())
+                .path(
+                    node.lucide
+                        .as_ref()
+                        .and_then(lucide::asset_path)
+                        .unwrap_or_else(|| node.presentation.icon.asset_path().into()),
+                )
                 .size(px(glyph_size))
                 .text_color(glyph)
                 .into_any_element(),
@@ -529,9 +536,9 @@ impl ActiveRing {
                 if selected {
                     // The chosen slot glows in its own colour, fading out
                     // into the desktop; the others stay crisp.
-                    let fill = color::accent_at_lightness(SELECTED_FILL_L);
+                    let fill = color::ring_fill(node.color);
                     slot.border_2()
-                        .border_color(color::accent_at_lightness(SELECTED_BORDER_L))
+                        .border_color(color::ring_rim(node.color))
                         .bg(fill)
                         .shadow(vec![BoxShadow {
                             color: fill.alpha(SELECTED_GLOW_ALPHA),
@@ -540,10 +547,18 @@ impl ActiveRing {
                             spread_radius: px(geometry.halo / 4.0),
                             inset: false,
                         }])
+                } else if let Some(ink) = ink {
+                    let slot = slot.bg(color::ring_wash(colors.slot, ink));
+                    if node.is_folder() {
+                        slot.border_2()
+                            .border_color(ink.alpha(COLORED_FOLDER_RIM_ALPHA))
+                    } else {
+                        slot.border_1().border_color(ink.alpha(COLORED_RIM_ALPHA))
+                    }
                 } else if node.is_folder() {
                     // A folder wears a rim, so it reads as more than one action.
                     slot.border_2()
-                        .border_color(colors.glyph.alpha(0.35))
+                        .border_color(colors.glyph.alpha(FOLDER_RIM_ALPHA))
                         .bg(colors.slot)
                 } else {
                     slot.bg(colors.slot)
@@ -559,6 +574,16 @@ impl ActiveRing {
         let window = geometry.window;
         let footprint = geometry.footprint();
         let spokes = self.spokes();
+        let beam = self.hovered.and_then(|index| {
+            let fill = color::ring_fill(self.level().get(index)?.color);
+            Some(beam_element(spokes.unit_offset(index), fill, geometry))
+        });
+        // The way back out of a colored folder wears its color.
+        let centre_ink = self
+            .invocation
+            .node(&self.folder)
+            .and_then(|folder| folder.color)
+            .map(|color| color::ring_ink(color, colors.cancel));
         let hovered_label = self.hovered.and_then(|index| {
             let node = self.level().get(index)?;
             let label = crate::action_feedback::text(&node.presentation);
@@ -589,9 +614,7 @@ impl ActiveRing {
                     .rounded_full()
                     .bg(FOOTPRINT_FILL),
             )
-            .when_some(self.hovered, |ring, index| {
-                ring.child(beam_element(spokes.unit_offset(index), geometry))
-            })
+            .children(beam)
             .children(slots)
             .child(
                 div()
@@ -605,7 +628,9 @@ impl ActiveRing {
                     .justify_center()
                     .rounded_full()
                     .border_1()
-                    .border_color(colors.cancel_border)
+                    .border_color(
+                        centre_ink.map_or(colors.cancel_border, |ink| ink.alpha(COLORED_RIM_ALPHA)),
+                    )
                     .bg(colors.cancel)
                     .hover(move |cancel| cancel.bg(colors.cancel_hover))
                     // An `svg` paints only with its own text colour; a parent's
@@ -615,7 +640,7 @@ impl ActiveRing {
                             .path(centre_icon)
                             .size(px(geometry.cancel_glyph))
                             .flex_none()
-                            .text_color(colors.cancel_glyph),
+                            .text_color(centre_ink.unwrap_or(colors.cancel_glyph)),
                     ),
             )
             .when_some(hovered_label, |ring, (offset, label)| {
@@ -1401,6 +1426,8 @@ mod tests {
             },
             image: None,
             children,
+            lucide: None,
+            color: None,
         }
     }
 

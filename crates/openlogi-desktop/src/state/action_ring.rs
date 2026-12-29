@@ -2,7 +2,7 @@
 
 use openlogi_core::binding::{
     ActionRingConfig, ActionRingIcon, ActionRingItem, ActionRingLayout, ActionRingPath,
-    ActionRingSize, NamedActionRing, RingAction, ShortcutLabel,
+    ActionRingSize, LucideIcon, NamedActionRing, RingAction, RingColor, ShortcutLabel,
 };
 
 use super::events::StateEvents;
@@ -120,6 +120,22 @@ impl AppState {
         (events, moved)
     }
 
+    /// Move the item at `path` of `ring` to the end of the level `folder`
+    /// opens and return its new path, or `None` when that level cannot take
+    /// it.
+    pub fn move_action_ring_item_into(
+        &mut self,
+        ring: Option<&str>,
+        path: &[u16],
+        folder: &[u16],
+    ) -> (StateEvents, Option<ActionRingPath>) {
+        let mut moved = None;
+        let events = self.edit_action_ring_layout(ring, "Actions Ring folder", |layout| {
+            moved = layout.move_into(path, folder);
+        });
+        (events, moved)
+    }
+
     /// Set or restore the derived icon of the item at `path` of `ring`.
     pub fn commit_action_ring_icon(
         &mut self,
@@ -129,6 +145,30 @@ impl AppState {
     ) -> StateEvents {
         self.edit_action_ring_layout(ring, "Actions Ring icon", |layout| {
             layout.set_icon(path, icon);
+        })
+    }
+
+    /// Set an icon of the Lucide library for the item at `path` of `ring`.
+    pub fn commit_action_ring_lucide_icon(
+        &mut self,
+        ring: Option<&str>,
+        path: &[u16],
+        icon: LucideIcon,
+    ) -> StateEvents {
+        self.edit_action_ring_layout(ring, "Actions Ring icon", |layout| {
+            layout.set_lucide_icon(path, icon);
+        })
+    }
+
+    /// Mark the item at `path` of `ring` with `color`, or with none of its own.
+    pub fn commit_action_ring_color(
+        &mut self,
+        ring: Option<&str>,
+        path: &[u16],
+        color: Option<RingColor>,
+    ) -> StateEvents {
+        self.edit_action_ring_layout(ring, "Actions Ring color", |layout| {
+            layout.set_color(path, color);
         })
     }
 

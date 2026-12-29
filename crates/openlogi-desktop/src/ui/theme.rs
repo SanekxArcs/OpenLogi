@@ -15,8 +15,8 @@
 #[cfg(test)]
 use gpui::rgb;
 use gpui::{
-    App, BoxShadow, FontWeight, Hsla, Pixels, Rems, Rgba, StatefulInteractiveElement, Styled,
-    Window, hsla, px, relative, rems,
+    App, BoxShadow, FontWeight, Hsla, Pixels, Rems, StatefulInteractiveElement, Styled, Window,
+    hsla, px, relative, rems,
 };
 use gpui_kit::component::{
     ActiveTheme as _, Theme, ThemeMode, ThemeRegistry, scroll::ScrollbarMode,
@@ -32,6 +32,7 @@ use super::spacing::DynamicSpacing;
 // ring ended up with a blue of its own. Re-exported so screens keep reading it
 // off `theme::`, beside the status hues and the appearance-derived [`Palette`].
 pub use openlogi_ui::color::{ACCENT_BLUE, accent};
+use openlogi_ui::color::{MIN_NON_TEXT_CONTRAST, contrast_ratio};
 
 /// Status colours for the connectivity readouts. Fixed like the accent, but the
 /// overlay draws no status, so they stay with the app that does.
@@ -97,10 +98,6 @@ pub const CARD_GAP: DynamicSpacing = DynamicSpacing::Base12;
 
 /// Apple HIG / WCAG minimum contrast for normal text up to 17pt.
 const MIN_TEXT_CONTRAST: f32 = 4.5;
-
-/// WCAG minimum contrast for a non-text indicator, such as the fill marking a
-/// selected segment against the surface it rests on.
-const MIN_NON_TEXT_CONTRAST: f32 = 3.;
 
 /// Chroma below which a theme's `primary` is a neutral (slate, near black, near
 /// white) rather than a hue that can mark a selection. Solarized Light's
@@ -169,32 +166,6 @@ pub struct Palette {
     /// reads at 4.5:1 on both the page and a card. `danger` itself is tuned as
     /// a fill and fails as caption text on the light page.
     pub text_danger: Hsla,
-}
-
-fn contrast_ratio(foreground: Hsla, background: Hsla) -> f32 {
-    fn luminance(color: Rgba) -> f32 {
-        let linear = |channel: f32| {
-            if channel <= 0.04045 {
-                channel / 12.92
-            } else {
-                ((channel + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
-    }
-
-    let background = background.to_rgb();
-    let foreground = background.blend(foreground.to_rgb());
-    let (lighter, darker) = {
-        let foreground = luminance(foreground);
-        let background = luminance(background);
-        if foreground > background {
-            (foreground, background)
-        } else {
-            (background, foreground)
-        }
-    };
-    (lighter + 0.05) / (darker + 0.05)
 }
 
 fn minimum_text_contrast(color: Hsla, background: Hsla, surface: Hsla) -> f32 {
@@ -908,7 +879,7 @@ mod tests {
         let Some(value) = colors[key].as_str() else {
             panic!("{key} should be a color string");
         };
-        let Ok(color) = Rgba::try_from(value) else {
+        let Ok(color) = gpui::Rgba::try_from(value) else {
             panic!("{key} should be a six-digit hex color");
         };
         color.into()

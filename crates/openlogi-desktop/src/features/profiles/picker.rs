@@ -4,8 +4,8 @@ use crate::ui::theme::FocusRingStyle as _;
 use std::sync::Arc;
 
 use gpui::{
-    Anchor, Context, Entity, InteractiveElement, IntoElement, ParentElement, Role,
-    StatefulInteractiveElement as _, Styled, UniformListScrollHandle, WeakEntity, div,
+    Anchor, App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Role,
+    StatefulInteractiveElement as _, Styled, UniformListScrollHandle, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px, uniform_list,
 };
 use gpui_kit::base::Button as BaseButton;
@@ -171,9 +171,8 @@ fn add_app_content(
         })
 }
 
-/// The scrollable catalog body: a `uniform_list` capped at six rows, with a
-/// scrollbar signalling position in the full inventory. Rows resolve their
-/// icons as they enter the viewport.
+/// The profile catalog's rows, which resolve their icons as they enter the
+/// viewport.
 fn catalog_list(
     id_base: &'static str,
     rows: Arc<Vec<ProfileChoice>>,
@@ -183,32 +182,38 @@ fn catalog_list(
     scroll: &UniformListScrollHandle,
     pal: Palette,
 ) -> gpui::Div {
-    let count = rows.len();
+    app_list(
+        format!("{id_base}:application-catalog-list"),
+        rows.len(),
+        scroll,
+        move |index, cx| {
+            let choice = rows[index].clone();
+            let icon = catalog.update(cx, |picker, cx| {
+                picker.ensure_icon(&choice.icon, cx);
+                picker.icon_state(&choice.icon)
+            });
+            application_row(id_base, choice, icon, actions.clone(), pal, popover.clone())
+        },
+    )
+}
+
+/// A scrollable list of [`app_row`]s: a `uniform_list` capped at six rows,
+/// with a scrollbar signalling position in the full inventory.
+pub(crate) fn app_list(
+    id: impl Into<gpui::ElementId>,
+    count: usize,
+    scroll: &UniformListScrollHandle,
+    row: impl Fn(usize, &mut App) -> gpui::Div + 'static,
+) -> gpui::Div {
     div()
         .relative()
         .h(px(application_list_height(count)))
         .w_full()
         .child(
-            uniform_list(format!("{id_base}:application-catalog-list"), count, {
-                move |visible_range, _window, cx| {
-                    catalog.update(cx, |picker, cx| {
-                        visible_range
-                            .map(|index| {
-                                let choice = rows[index].clone();
-                                picker.ensure_icon(&choice.icon, cx);
-                                let icon = picker.icon_state(&choice.icon);
-                                application_row(
-                                    id_base,
-                                    choice,
-                                    icon,
-                                    actions.clone(),
-                                    pal,
-                                    popover.clone(),
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                }
+            uniform_list(id, count, move |visible_range, _window, cx| {
+                visible_range
+                    .map(|index| row(index, cx))
+                    .collect::<Vec<_>>()
             })
             .track_scroll(scroll)
             .h_full()
@@ -282,9 +287,34 @@ fn application_row(
     popover: WeakEntity<PopoverState>,
 ) -> gpui::Div {
     let app = choice.app.clone();
-    let aria_label = format!("{}: {}", choice.name, choice.app);
+    app_row(
+        format!("{id_base}:catalog-app:{}", choice.app),
+        choice.name,
+        choice.app,
+        icon,
+        pal,
+        move |window, cx| {
+            actions.select(Some(app.clone()), cx);
+            if let Some(popover) = popover.upgrade() {
+                popover.update(cx, |state, cx| state.dismiss(window, cx));
+            }
+        },
+    )
+}
+
+/// One application to pick: its icon, its name, and the `detail` that tells
+/// two of the same name apart.
+pub(crate) fn app_row(
+    id: impl Into<gpui::ElementId>,
+    name: String,
+    detail: String,
+    icon: ApplicationIconState,
+    pal: Palette,
+    on_pick: impl Fn(&mut Window, &mut App) + 'static,
+) -> gpui::Div {
+    let aria_label = format!("{name}: {detail}");
     div().h(px(APP_ROW_H)).child(
-        MenuRow::new(format!("{id_base}:catalog-app:{}", choice.app))
+        MenuRow::new(id)
             .role(Role::MenuItem)
             .aria_label(aria_label)
             .child(
@@ -292,30 +322,25 @@ fn application_row(
                     .min_w_0()
                     .items_center()
                     .gap_2()
-                    .child(application_mark(icon, &choice.name, ROW_ICON_EDGE, pal))
+                    .child(application_mark(icon, &name, ROW_ICON_EDGE, pal))
                     .child(
                         v_flex()
                             .min_w_0()
-                            .child(div().truncate().text_body().child(choice.name))
+                            .child(div().truncate().text_body().child(name))
                             .child(
                                 div()
                                     .truncate()
                                     .text_caption()
                                     .text_color(pal.text_muted)
-                                    .child(choice.app),
+                                    .child(detail),
                             ),
                     ),
             )
-            .on_click(move |_event, window, cx| {
-                actions.select(Some(app.clone()), cx);
-                if let Some(popover) = popover.upgrade() {
-                    popover.update(cx, |state, cx| state.dismiss(window, cx));
-                }
-            }),
+            .on_click(move |_event, window, cx| on_pick(window, cx)),
     )
 }
 
-fn catalog_message(message: gpui::SharedString, pal: Palette) -> impl IntoElement {
+pub(crate) fn catalog_message(message: gpui::SharedString, pal: Palette) -> impl IntoElement {
     div()
         .px_2()
         .py_2()

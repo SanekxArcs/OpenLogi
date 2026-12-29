@@ -420,3 +420,142 @@ fn an_editor_sees_only_the_layout_saved_under_its_key() {
     assert_eq!(config.profile_layout(Some("app:sharex")), paste);
     assert_eq!(config.profile_layout(None), config.default);
 }
+
+#[test]
+fn an_item_moves_into_a_folder_and_back_out() {
+    let mut layout = layout_of([Action::Cut, Action::Copy]);
+    let folder = layout
+        .push(&[], ActionRingItem::folder("f".into()))
+        .expect("a folder");
+    layout.push(&folder, ActionRingItem::new(ring_action(Action::Undo)));
+
+    // The folder closes up behind the item that left its level.
+    assert_eq!(layout.move_into(&[0], &folder), Some(vec![1, 1]));
+    assert_eq!(layout.items.len(), 2);
+    assert_eq!(
+        layout.item(&[1, 1]).and_then(ActionRingItem::action),
+        Some(&Action::Cut)
+    );
+
+    assert_eq!(layout.move_into(&[1, 0], &[]), Some(vec![2]));
+    assert_eq!(
+        layout.item(&[2]).and_then(ActionRingItem::action),
+        Some(&Action::Undo)
+    );
+    assert_eq!(layout.level(&[1]).map(<[_]>::len), Some(1));
+}
+
+#[test]
+fn a_move_that_cannot_land_changes_nothing() {
+    let folder = |name: &str| ActionRingItem::folder(name.into());
+    let mut layout = layout_of([Action::Cut]);
+    for name in ["outer", "nested", "full"] {
+        layout.push(&[], folder(name));
+    }
+    layout.push(&[1], folder("inner"));
+    layout.push(&[2], folder("child"));
+    for _ in 0..MAX_RING_ITEMS {
+        layout.push(&[3], ActionRingItem::new(ring_action(Action::Copy)));
+    }
+    let before = layout.clone();
+
+    for (path, target, why) in [
+        (&[0][..], &[][..], "already on that level"),
+        (&[1], &[1], "a folder into itself"),
+        (&[1], &[1, 0], "a folder into its own folder"),
+        (&[2], &[1], "its inner folder would nest too deep"),
+        (&[0], &[3], "no room"),
+        (&[1], &[0], "not a folder"),
+        (&[9], &[1], "no such item"),
+        (&[], &[1], "no item"),
+    ] {
+        assert_eq!(layout.move_into(path, target), None, "{why}");
+        assert_eq!(layout, before, "{why}");
+    }
+    // Without a folder inside, a folder fits one level down.
+    layout.remove(&[2, 0]);
+    assert_eq!(layout.move_into(&[2], &[1]), Some(vec![1, 1]));
+}
+
+#[test]
+fn a_lucide_icon_roundtrips_and_replaces_the_other_looks() {
+    let mut layout = layout_of([Action::Cut]);
+    layout.set_icon(&[0], Some(ActionRingIcon::Star));
+    layout.set_image(&[0], Some("C:/a.png".into()));
+    let bike = LucideIcon::try_new("bike").expect("a valid name");
+    layout.set_lucide_icon(&[0], bike.clone());
+
+    let item = &layout.items[0];
+    assert_eq!(item.lucide_icon(), Some(&bike));
+    assert_eq!((item.custom_icon(), item.custom_image()), (None, None));
+    let text = toml::to_string(&layout).expect("serializes");
+    assert!(text.contains("lucide = \"bike\""), "{text}");
+    assert_eq!(
+        toml::from_str::<ActionRingLayout>(&text).expect("parses"),
+        layout
+    );
+
+    layout.set_icon(&[0], None);
+    assert_eq!(layout.items[0].lucide_icon(), None);
+}
+
+#[test]
+fn a_color_roundtrips_and_an_unknown_one_is_refused() {
+    let mut layout = layout_of([Action::Cut]);
+    layout.set_color(&[0], Some(RingColor::Teal));
+    let text = toml::to_string(&layout).expect("serializes");
+    assert!(text.contains("color = \"teal\""), "{text}");
+    assert_eq!(
+        toml::from_str::<ActionRingLayout>(&text).expect("parses"),
+        layout
+    );
+    toml::from_str::<ActionRingLayout>(&text.replace("teal", "beige"))
+        .expect_err("beige is no ring color");
+
+    layout.set_color(&[0], None);
+    assert_eq!(layout, layout_of([Action::Cut]));
+}
+
+#[test]
+fn a_ring_color_is_a_presets_name_or_a_hex_code() {
+    let custom = RingColor::Custom(crate::color::Rgb::new(0xff, 0x88, 0x00));
+    assert_eq!("#FF8800".parse(), Ok(custom));
+    for color in RingColor::PRESETS.into_iter().chain([custom]) {
+        assert_eq!(color.to_string().parse(), Ok(color));
+    }
+    for text in ["", "#", "#f80", "ff8800", "Red", "#ff88001"] {
+        text.parse::<RingColor>().expect_err(text);
+    }
+}
+
+#[test]
+fn an_item_takes_the_color_of_the_nearest_folder_that_has_one() {
+    let mut layout = ActionRingLayout::empty();
+    let outer = layout
+        .push(&[], ActionRingItem::folder("Outer".into()))
+        .expect("room");
+    let inner = layout
+        .push(&outer, ActionRingItem::folder("Inner".into()))
+        .expect("room");
+    let item = layout
+        .push(&inner, ActionRingItem::new(ring_action(Action::Cut)))
+        .expect("room");
+    assert_eq!(layout.color_at(&item), None);
+
+    layout.set_color(&outer, Some(RingColor::Green));
+    assert_eq!(layout.color_at(&item), Some(RingColor::Green));
+    layout.set_color(&inner, Some(RingColor::Pink));
+    assert_eq!(layout.color_at(&item), Some(RingColor::Pink));
+    layout.set_color(&item, Some(RingColor::Red));
+    assert_eq!(layout.color_at(&item), Some(RingColor::Red));
+
+    assert_eq!(layout.color_at(&outer), Some(RingColor::Green));
+    assert_eq!(layout.color_at(&[]), None);
+}
+
+#[test]
+fn a_lucide_name_cannot_leave_its_asset_folder() {
+    for name in ["", "../secret", "a/b", "Bike", "bike.svg", "a b"] {
+        assert!(LucideIcon::try_new(name).is_err(), "{name:?} is no name");
+    }
+}

@@ -1,14 +1,13 @@
 //! The settings app's GPUI [`AssetSource`].
 //!
-//! Composes the ring glyphs every frontend shares ([`openlogi_ui::action_icons`])
-//! with the two sources only this app draws from: its embedded logo, and
-//! gpui-component's bundled lucide set behind `IconName`. The overlay links
-//! neither, which is why they live here and not in the shared crate.
+//! Composes what the ring draws from ([`openlogi_ui::lucide::RingAssets`]) with
+//! the one source only this app has: its embedded logo. The ring's Lucide
+//! library also holds every icon behind gpui-component's `IconName`.
 
 use std::borrow::Cow;
 
 use gpui::{AssetSource, Result, SharedString};
-use openlogi_ui::action_icons::ActionIcons;
+use openlogi_ui::lucide::RingAssets;
 
 /// Asset path [`AppAssets`] resolves to the embedded app logo.
 pub const LOGO: &str = "openlogi.png";
@@ -25,8 +24,8 @@ const LOGO_BYTES: &[u8] = include_bytes!(concat!(
     "/../../design/icon/openlogi-512.png"
 ));
 
-/// GPUI asset source: the app logo, the shared ring glyphs, then
-/// gpui-component's bundled icons for everything else.
+/// GPUI asset source: the app logo, then the shared ring glyphs and the
+/// Lucide library for everything else.
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
@@ -34,14 +33,11 @@ impl AssetSource for AppAssets {
         if path == LOGO {
             return Ok(Some(Cow::Borrowed(LOGO_BYTES)));
         }
-        if let Some(bytes) = ActionIcons.load(path)? {
-            return Ok(Some(bytes));
-        }
-        gpui_kit::assets::Assets.load(path)
+        RingAssets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        gpui_kit::assets::Assets.list(path)
+        RingAssets.list(path)
     }
 }
 

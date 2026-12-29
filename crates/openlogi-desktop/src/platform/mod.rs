@@ -2,6 +2,7 @@
 
 pub mod app_icon;
 pub mod installation;
+pub(crate) mod launchable;
 pub mod os;
 #[cfg(target_os = "macos")]
 pub(crate) mod permission_guide;
