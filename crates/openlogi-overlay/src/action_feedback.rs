@@ -7,9 +7,9 @@
 //! and closes when the agent reports nothing showing.
 
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Context, FontWeight, Hsla, IntoElement, ParentElement,
-    Render, SharedString, Size, Styled, Window, WindowBackgroundAppearance, WindowHandle,
-    WindowKind, WindowOptions, div, px, svg,
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Context, FontWeight, Hsla, IntoElement,
+    ParentElement, Render, SharedString, Size, Styled, Window, WindowHandle, WindowOptions, div,
+    px, svg,
 };
 use openlogi_ipc::ActionFeedbackObservation;
 use openlogi_ipc::ActionRingPresentation;
@@ -107,7 +107,7 @@ pub(crate) fn follow(
                 warn!(%error, "could not connect to the display for the action indicator");
                 continue;
             }
-            cx.update(|cx| present(cx, observed.shown));
+            present(cx, observed.shown).await;
         }
     })
     .detach();
@@ -118,12 +118,13 @@ pub(crate) fn follow(
 /// An action while the window is open replaces its text in place, so presses
 /// in quick succession do not flash the window closed and open again; the
 /// window stays where the first one put it.
-pub(crate) fn present(cx: &mut App, shown: Option<ActionRingPresentation>) {
-    let open: Vec<WindowHandle<ActionFeedbackView>> = cx
-        .windows()
-        .iter()
-        .filter_map(AnyWindowHandle::downcast::<ActionFeedbackView>)
-        .collect();
+pub(crate) async fn present(cx: &mut AsyncApp, shown: Option<ActionRingPresentation>) {
+    let open: Vec<WindowHandle<ActionFeedbackView>> = cx.update(|cx| {
+        cx.windows()
+            .iter()
+            .filter_map(AnyWindowHandle::downcast::<ActionFeedbackView>)
+            .collect()
+    });
     let Some(shown) = shown else {
         for view in open {
             let _ = view.update(cx, |_, window, _| window.remove_window());
@@ -142,28 +143,31 @@ pub(crate) fn present(cx: &mut App, shown: Option<ActionRingPresentation>) {
         return;
     }
     let size = Size::new(px(WIDTH), px(HEIGHT));
-    let mut placement =
-        match PointerPlacement::capture(cx, size, PointerAnchor::Above, window_options()) {
-            Ok(placement) => placement,
-            Err(error) => {
-                warn!(%error, "could not locate the pointer for the action indicator");
-                return;
-            }
-        };
+    let mut placement = match cx
+        .update(|cx| PointerPlacement::capture(cx, size, PointerAnchor::Above, window_options()))
+    {
+        Ok(placement) => placement,
+        Err(error) => {
+            warn!(%error, "could not locate the pointer for the action indicator");
+            return;
+        }
+    };
     // The shared opener remembers a compositor that refuses layer-shell, so
     // later actions go straight to the fallback surface.
     let alternatives = placement
         .openings()
         .into_iter()
         .map(|options| vec![options]);
-    let opened = crate::platform::open_first(alternatives.collect(), |options| {
+    let opened = crate::platform::open_first(alternatives.collect(), async |options| {
         let shown = shown.clone();
         let title = title.clone();
         cx.open_window(options, move |window, cx| {
             window.set_window_title(&title);
             cx.new(|_| ActionFeedbackView { shown })
         })
-    });
+        .await
+    })
+    .await;
     let Some(handle) = opened else {
         return;
     };
@@ -181,18 +185,7 @@ pub(crate) fn present(cx: &mut App, shown: Option<ActionRingPresentation>) {
 }
 
 fn window_options() -> WindowOptions {
-    WindowOptions {
-        titlebar: None,
-        focus: false,
-        show: true,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some(APP_ID.to_string()),
-        ..WindowOptions::default()
-    }
+    crate::platform::window_options(APP_ID)
 }
 
 #[cfg(test)]
@@ -283,23 +276,23 @@ mod tests {
     /// Placement needs a real display, so the window under test is opened
     /// directly; `present` then owns showing in place and closing.
     #[gpui::test]
-    fn an_open_window_shows_each_action_in_place_until_nothing_shows(
+    async fn an_open_window_shows_each_action_in_place_until_nothing_shows(
         cx: &mut gpui::TestAppContext,
     ) {
-        cx.update(|cx| present(cx, None));
+        let mut app = cx.to_async();
+        present(&mut app, None).await;
         assert!(shown(cx).is_empty(), "nothing showing opens nothing");
 
-        cx.update(|cx| {
-            cx.open_window(window_options(), |_, cx| {
-                cx.new(|_| ActionFeedbackView {
-                    shown: presentation("Voice input", true),
-                })
+        app.open_window(window_options(), |_, cx| {
+            cx.new(|_| ActionFeedbackView {
+                shown: presentation("Voice input", true),
             })
-            .expect("a test window opens");
-        });
+        })
+        .await
+        .expect("a test window opens");
         assert_eq!(shown(cx), ["Voice input"]);
 
-        cx.update(|cx| present(cx, Some(presentation("Ctrl+Shift+Space", false))));
+        present(&mut app, Some(presentation("Ctrl+Shift+Space", false))).await;
         cx.run_until_parked();
         assert_eq!(
             shown(cx),
@@ -307,7 +300,7 @@ mod tests {
             "the open window shows the newer action, without a second window"
         );
 
-        cx.update(|cx| present(cx, None));
+        present(&mut app, None).await;
         cx.run_until_parked();
         assert!(shown(cx).is_empty(), "nothing showing closes the window");
     }

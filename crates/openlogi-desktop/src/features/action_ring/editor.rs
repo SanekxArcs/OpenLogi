@@ -26,8 +26,8 @@ use super::action_icons::action_icon_path;
 use super::app_picker::{AppPicker, app_picker_button};
 use super::{ActionRingPanel, ItemColorPicker, SlotTarget, entry_caption};
 use crate::features::binding_editor::{
-    ActionOffer, Folding, PickFn, ShortcutError, ToggleFn, action_rows_with, fold_header,
-    grouped_catalog,
+    ActionOffer, Folding, PickFn, ShortcutError, ToggleFn, WorkflowScope, action_rows_with,
+    fold_header, grouped_catalog, workflow_button,
 };
 use crate::ui::action::localized_action_label;
 use crate::ui::components::control_input;
@@ -537,7 +537,7 @@ fn more_actions(
     let view = drafts.view;
     let open = parts
         .more_actions_open
-        .unwrap_or_else(|| current_action.and_then(OwnKind::of).is_some());
+        .unwrap_or_else(|| takes_own_value(current_action));
     let kind = OwnKind::showing(parts.own_kind, current_action);
     let input = match kind {
         OwnKind::Shortcut => drafts.shortcut,
@@ -547,6 +547,9 @@ fn more_actions(
         OwnKind::Command => &power_user.shell_command,
     };
     let toggle_view = view.clone();
+    let workflow_view = view.clone();
+    let on_workflow: PickFn =
+        Rc::new(move |action, _, cx| commit_action(&workflow_view, action, cx));
     v_flex()
         .debug_selector(|| "ring-more-actions".into())
         .gap_3()
@@ -574,7 +577,22 @@ fn more_actions(
                     pal,
                     cx,
                 ))
+                // Its steps need a list, so it opens in its own dialog
+                // instead of taking a segment beside the one-field kinds.
+                .child(workflow_button(
+                    current_action,
+                    &on_workflow,
+                    WorkflowScope::Ring,
+                ))
         })
+}
+
+/// Whether `action` is one the "more actions" part edits: a kind with a
+/// field, or a workflow.
+fn takes_own_value(action: Option<&Action>) -> bool {
+    action.is_some_and(|action| {
+        OwnKind::of(action).is_some() || matches!(action, Action::Workflow(_))
+    })
 }
 
 /// The kinds of own-value action, one segment each. The segment showing
@@ -652,6 +670,7 @@ fn catalog(
         ActionOffer {
             extra: &[],
             hidden: &hidden,
+            icon: Some(action_icon_path),
             // Folded to its headers, the catalog is a short list to scan;
             // the item's own section opens, and a search opens every match.
             folding: Some(Folding {
@@ -923,7 +942,8 @@ fn built_in_icons(
         .chain(chosen)
         .chain(
             ActionRingIcon::ALL
-                .into_iter()
+                .iter()
+                .copied()
                 .enumerate()
                 .map(move |(index, icon)| {
                     let view = view.clone();

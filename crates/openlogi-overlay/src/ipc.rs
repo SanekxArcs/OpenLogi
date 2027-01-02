@@ -16,10 +16,13 @@ use std::{
 
 use openlogi_core::action_ring::DISPLAY_LIFETIME;
 use openlogi_core::binding::ActionRingPath;
+#[cfg(target_os = "macos")]
+use openlogi_ipc::MicrophoneIndicatorObservation;
 use openlogi_ipc::client::{self, ConnectError, Observer, Stamped};
 use openlogi_ipc::{
-    ActionFeedbackObservation, ActionRingInvocation, AgentClient, BacklightObservation, ClientKind,
-    GestureHintObservation, LockKeyObservation, NoticeObservation, RingObservation,
+    ActionFeedbackObservation, ActionRingInvocation, ActionRingSessionId, AgentClient,
+    BacklightObservation, ClientKind, GestureHintObservation, LockKeyObservation,
+    NoticeObservation, RingObservation,
 };
 use succession::Standing;
 use tarpc::context;
@@ -33,15 +36,15 @@ pub(crate) enum OverlayCommand {
     /// The pointer moved onto the item at `path`, or off every item when
     /// `None`.
     Hover {
-        session_id: u64,
+        session_id: ActionRingSessionId,
         path: Option<ActionRingPath>,
     },
     Activate {
-        session_id: u64,
+        session_id: ActionRingSessionId,
         path: ActionRingPath,
     },
     Cancel {
-        session_id: u64,
+        session_id: ActionRingSessionId,
     },
 }
 
@@ -51,19 +54,14 @@ impl OverlayCommand {
     }
 }
 
-/// What the view holds to talk to the agent.
 pub(crate) struct Handle {
-    /// The ring the agent says should be showing, each time that changes.
-    /// `None` is no ring — including a dismissal, which is why there is no
-    /// separate "close" message to recognise.
+    /// `None` is no ring — including a dismissal, which is why there is no separate
+    /// "close" message to recognise.
     pub(crate) invocations: mpsc::UnboundedReceiver<Option<ActionRingInvocation>>,
-    /// Transient keyboard-backlight indicator state.
     pub(crate) backlights: mpsc::UnboundedReceiver<BacklightObservation>,
-    /// The notices the agent says should be showing, each time that changes.
     /// An empty list is no notice, which is also how the last one ends.
     pub(crate) notices: mpsc::UnboundedReceiver<NoticeObservation>,
-    /// The lock-key change the agent says should be showing, each time that
-    /// changes. `None` is no indicator, which is also how one ends.
+    /// `shown` is `None` for no indicator, which is also how one ends.
     pub(crate) lock_keys: mpsc::UnboundedReceiver<LockKeyObservation>,
     /// The action the agent says should be showing at the pointer, each time
     /// that changes. `None` is no indicator, which is also how one ends.
@@ -71,12 +69,14 @@ pub(crate) struct Handle {
     /// The gestures the agent says should be showing around the pointer,
     /// each time that changes. `None` is no hint, which is also how one ends.
     pub(crate) gesture_hint: mpsc::UnboundedReceiver<GestureHintObservation>,
+    /// Default microphone mute state and configured language.
+    #[cfg(target_os = "macos")]
+    pub(crate) microphone: mpsc::UnboundedReceiver<MicrophoneIndicatorObservation>,
     /// Where the view reports hover, activation, and cancellation.
     pub(crate) commands: mpsc::UnboundedSender<OverlayCommand>,
 }
 
-/// Spawn the IPC client thread. Returns immediately; the thread connects (and
-/// reconnects) on its own.
+/// Returns immediately; the thread connects (and reconnects) on its own.
 pub(crate) fn spawn() -> Handle {
     let (invocation_tx, invocations) = mpsc::unbounded_channel();
     let (backlight_tx, backlights) = mpsc::unbounded_channel();
@@ -84,6 +84,8 @@ pub(crate) fn spawn() -> Handle {
     let (lock_key_tx, lock_keys) = mpsc::unbounded_channel();
     let (action_feedback_tx, action_feedback) = mpsc::unbounded_channel();
     let (gesture_hint_tx, gesture_hint) = mpsc::unbounded_channel();
+    #[cfg(target_os = "macos")]
+    let (microphone_tx, microphone) = mpsc::unbounded_channel();
     let (commands, mut command_rx) = mpsc::unbounded_channel();
     let started = openlogi_core::worker::spawn("openlogi-overlay-ipc", move |runtime| {
         runtime.block_on(async {
@@ -94,6 +96,8 @@ pub(crate) fn spawn() -> Handle {
             let lock_key_link = link.clone();
             let action_feedback_link = link.clone();
             let gesture_hint_link = link.clone();
+            #[cfg(target_os = "macos")]
+            tokio::spawn(observe_microphone(link.clone(), microphone_tx));
             tokio::join!(
                 drive_connection(connect, link_tx, disconnect_rx, |because| stand_down(
                     because
@@ -130,46 +134,40 @@ pub(crate) fn spawn() -> Handle {
         lock_keys,
         action_feedback,
         gesture_hint,
+        #[cfg(target_os = "macos")]
+        microphone,
         commands,
     }
 }
 
-/// One of the agent's observed cells, as the overlay follows it.
 struct Cell<T: Stamped> {
-    /// Start observing it over a fresh connection.
     open: fn(AgentClient) -> Observer<T>,
-    /// What to call it in the log.
     what: &'static str,
-    /// What to show once the agent is gone, for a cell whose agent also ends
-    /// what it shows: the agent's timer went with it, so nothing else would
-    /// ever end what is on screen.
+    /// For a cell whose agent also ends what it shows: the agent's timer went with
+    /// it, so nothing else would ever end what is on screen.
     lost: Option<fn() -> T>,
 }
 
-/// The Actions Ring. It needs no `lost` value: the overlay owns how long a
-/// ring shows ([`DISPLAY_LIFETIME`]).
+/// No `lost` value: the overlay owns how long a ring shows
+/// ([`DISPLAY_LIFETIME`]).
 const RING: Cell<RingObservation> = Cell {
     open: Observer::action_ring,
     what: "Actions Ring state",
     lost: None,
 };
 
-/// The keyboard-backlight indicator, which the agent hides when its time is
-/// up.
 const BACKLIGHT: Cell<BacklightObservation> = Cell {
     open: Observer::backlight,
     what: "backlight",
     lost: Some(backlight_lost),
 };
 
-/// The notices, which the agent ends when their time is up.
 const NOTICES: Cell<NoticeObservation> = Cell {
     open: Observer::notices,
     what: "notice",
     lost: Some(no_notices),
 };
 
-/// The lock-key indicator, which the agent hides when its time is up.
 const LOCK_KEYS: Cell<LockKeyObservation> = Cell {
     open: Observer::lock_keys,
     what: "lock-key",
@@ -216,14 +214,13 @@ const fn no_action_feedback() -> ActionFeedbackObservation {
 const fn backlight_lost() -> BacklightObservation {
     BacklightObservation {
         generation: 0,
-        current_level: 0,
+        current_level: openlogi_core::hid::BacklightLevel::OFF,
         levels: 0,
         visible: false,
     }
 }
 
-/// The observation that clears the notices of an agent that is gone. The
-/// window reads only the list.
+/// The window reads only the list.
 const fn no_notices() -> NoticeObservation {
     NoticeObservation {
         generation: 0,
@@ -232,8 +229,7 @@ const fn no_notices() -> NoticeObservation {
     }
 }
 
-/// The observation that closes the lock-key indicator of an agent that is
-/// gone. The window reads only `shown`.
+/// The window reads only `shown`.
 const fn no_lock_key() -> LockKeyObservation {
     LockKeyObservation {
         generation: 0,
@@ -261,8 +257,6 @@ async fn connect() -> Option<AgentClient> {
     Some(client)
 }
 
-/// Exit, releasing the overlay role.
-///
 /// Staying alive is worse than useless in every case that reaches here. A
 /// superseded helper cannot serve a ring it can no longer be asked about, and
 /// its claim on the role is exactly what stops the agent's supervisor from
@@ -276,8 +270,6 @@ pub(crate) fn stand_down(because: &str) -> ! {
     std::process::exit(0)
 }
 
-/// How long to keep reaching for an agent before giving up and exiting.
-///
 /// Nothing else bounds this process's life. The agent starts it detached and
 /// never kills it — the menu-bar Quit is a `process::exit`, which runs no
 /// destructors — and every other exit path here needs a *replacement* agent to
@@ -289,20 +281,16 @@ pub(crate) fn stand_down(because: &str) -> ! {
 /// back.
 const GIVE_UP_AFTER: Duration = Duration::from_mins(1);
 
-/// How long to wait between attempts to reach an agent.
 const RETRY_PERIOD: Duration = Duration::from_secs(1);
 
-/// One active multiplexed connection to the agent, tagged with a monotonic
-/// generation so stale disconnect reports from an earlier connection cannot
-/// drop its replacement.
+/// The monotonic generation keeps a stale disconnect report from an earlier
+/// connection from dropping its replacement.
 #[derive(Clone)]
 struct LiveConnection {
     id: u64,
     client: AgentClient,
 }
 
-/// Handle shared by all overlay observers and the command sender to reuse one
-/// multiplexed [`AgentClient`] connection.
 #[derive(Clone)]
 struct SharedLink {
     rx: watch::Receiver<Option<LiveConnection>>,
@@ -310,9 +298,8 @@ struct SharedLink {
 }
 
 impl SharedLink {
-    /// Return the current live connection unless its ID matches `avoid_id`, in
-    /// which case wait until the coordinator publishes a newer connection.
-    /// Returns `None` once the coordinator stops.
+    /// Waits past the connection `avoid_id` names. `None` once the coordinator
+    /// stops.
     async fn wait_after(&mut self, avoid_id: Option<u64>) -> Option<LiveConnection> {
         loop {
             if let Some(conn) = self.rx.borrow_and_update().clone()
@@ -347,11 +334,8 @@ fn shared_link() -> (
     (link_tx, disconnect_rx, SharedLink { rx, disconnected })
 }
 
-/// The shared connection's phase and the state meaningful within each phase.
-///
-/// A successful connection carries its monotonic generation; a reconnect
-/// episode owns the give-up clock. Transitioning between them resets the fact
-/// from the previous phase by construction.
+/// A reconnect episode owns the give-up clock. Transitioning between phases
+/// resets the fact from the previous phase by construction.
 enum ConnectionPhase {
     Reconnecting { unreachable_since: Option<Instant> },
     Connected { id: u64 },
@@ -385,8 +369,7 @@ impl ConnectionPhase {
     }
 }
 
-/// Maintain one shared connection to the agent for all overlay cells and
-/// commands. Exits once every consumer drops its [`SharedLink`].
+/// Exits once every consumer drops its [`SharedLink`].
 async fn drive_connection<C: Future<Output = Option<AgentClient>>>(
     mut connect: impl FnMut() -> C,
     link_tx: watch::Sender<Option<LiveConnection>>,
@@ -445,10 +428,7 @@ async fn drive_connection<C: Future<Output = Option<AgentClient>>>(
     }
 }
 
-/// Follow one of the agent's observed cells over the shared connection for as
-/// long as this process runs, handing each new value to `deliver` until it
-/// reports that nobody is listening any more. A lost connection hands over the
-/// cell's `lost` value first, if it has one.
+/// `deliver` returns `false` once nobody is listening any more.
 async fn observe<T: Stamped>(
     mut link: SharedLink,
     cell: Cell<T>,
@@ -501,8 +481,6 @@ async fn observe<T: Stamped>(
     }
 }
 
-/// Fold a newly-produced command into the one still waiting to be sent.
-///
 /// A hover is dropped once its own session has already been activated or
 /// cancelled — the buzz would be for a ring that is closing. It must be the
 /// *same* session though: rings open back to back, and the view only emits a
@@ -714,3 +692,39 @@ fn retry_before(deadline: Option<Instant>) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(target_os = "macos")]
+async fn observe_microphone(
+    mut link: SharedLink,
+    tx: mpsc::UnboundedSender<MicrophoneIndicatorObservation>,
+) {
+    let mut last_connection = None;
+    while let Some(connection) = link.wait_after(last_connection).await {
+        last_connection = Some(connection.id);
+        let mut previous = MicrophoneIndicatorObservation::default();
+        loop {
+            tokio::select! {
+                result = connection.client.microphone_indicator(context::current(), previous.clone()) => {
+                    match result {
+                        Ok(state) => {
+                            previous = state.clone();
+                            if tx.send(state).is_err() { return; }
+                        }
+                        Err(error) => {
+                            debug!(?error, "microphone indicator channel disconnected");
+                            link.report_disconnected(connection.id);
+                            break;
+                        }
+                    }
+                }
+                changed = link.changed() => {
+                    if !changed { return; }
+                    if link.current_id() != Some(connection.id) { break; }
+                }
+            }
+        }
+        if tx.send(MicrophoneIndicatorObservation::default()).is_err() {
+            return;
+        }
+    }
+}

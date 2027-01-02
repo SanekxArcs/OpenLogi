@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::Action;
-use crate::app::{AppAliases, overlay_for, profile_key_for};
+use crate::app::{AppAliases, AppContext, AppId, AppProfileKey, overlay_for, profile_key_for};
+use crate::config::default_true;
 
 mod color;
 mod icon;
@@ -146,8 +147,6 @@ pub enum RingActionError {
     RecursiveTrigger,
 }
 
-/// An action that is valid inside an Actions Ring.
-///
 /// Construction and deserialization reject actions that would make the ring's
 /// state ambiguous (`None`) or recursively invoke another ring
 /// (`ShowActionsRing`).
@@ -431,10 +430,8 @@ impl Default for ActionRingLayout {
     }
 }
 
-/// How large the overlay draws the ring around the cursor.
-///
-/// The core stores the semantic choice; the overlay owns the geometry each
-/// size maps to.
+/// The core stores the semantic choice; the overlay owns the geometry each size
+/// maps to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionRingSize {
@@ -531,7 +528,7 @@ pub struct NamedActionRing {
     pub default: ActionRingLayout,
     /// Complete layout overrides keyed by foreground application identifier.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub per_app: BTreeMap<String, ActionRingLayout>,
+    pub per_app: BTreeMap<AppProfileKey, ActionRingLayout>,
 }
 
 impl NamedActionRing {
@@ -563,7 +560,7 @@ pub struct ActionRingConfig {
     pub default: ActionRingLayout,
     /// The main ring's layout overrides keyed by foreground application.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub per_app: BTreeMap<String, ActionRingLayout>,
+    pub per_app: BTreeMap<AppProfileKey, ActionRingLayout>,
     /// Further rings, keyed by the name a button's
     /// [`Action::ShowNamedActionsRing`] opens them with.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -584,8 +581,7 @@ impl Default for ActionRingConfig {
 }
 
 impl ActionRingConfig {
-    /// Whether this value is exactly the implicit default and can be omitted
-    /// from `config.toml`.
+    /// Whether this value can be omitted from `config.toml`.
     #[must_use]
     pub fn is_default(&self) -> bool {
         self == &Self::default()
@@ -597,7 +593,10 @@ impl ActionRingConfig {
     pub fn layouts(
         &self,
         ring: Option<&str>,
-    ) -> Option<(&ActionRingLayout, &BTreeMap<String, ActionRingLayout>)> {
+    ) -> Option<(
+        &ActionRingLayout,
+        &BTreeMap<AppProfileKey, ActionRingLayout>,
+    )> {
         match ring {
             None => Some((&self.default, &self.per_app)),
             Some(name) => self
@@ -613,7 +612,7 @@ impl ActionRingConfig {
         ring: Option<&str>,
     ) -> Option<(
         &mut ActionRingLayout,
-        &mut BTreeMap<String, ActionRingLayout>,
+        &mut BTreeMap<AppProfileKey, ActionRingLayout>,
     )> {
         match ring {
             None => Some((&mut self.default, &mut self.per_app)),
@@ -628,11 +627,13 @@ impl ActionRingConfig {
     /// application.
     ///
     /// `per_app` takes the same selectors as `per_app_bindings` and is matched
-    /// the same way ([`overlay_for`]): the exact key, then on Windows the
-    /// `exe:<filename>` fallback a versioned install path needs, then the
-    /// `app:<alias>` key of the alias in `aliases` that lists the application.
+    /// the same way ([`overlay_for`]).
     #[must_use]
-    pub fn effective_layout(&self, aliases: &AppAliases, app_id: Option<&str>) -> ActionRingLayout {
+    pub fn effective_layout(
+        &self,
+        aliases: &AppAliases,
+        app_id: Option<&AppId>,
+    ) -> ActionRingLayout {
         self.effective_ring_layout(None, aliases, app_id)
             .unwrap_or_else(|| self.default.clone())
     }
@@ -644,12 +645,12 @@ impl ActionRingConfig {
         &self,
         ring: Option<&str>,
         aliases: &AppAliases,
-        app_id: Option<&str>,
+        app_id: Option<&AppId>,
     ) -> Option<ActionRingLayout> {
         let (default, per_app) = self.layouts(ring)?;
         Some(
             app_id
-                .and_then(|app| overlay_for(per_app, aliases, app))
+                .and_then(|app| overlay_for(per_app, aliases, AppContext::Foreground(app)))
                 .unwrap_or(default)
                 .clone(),
         )
@@ -659,14 +660,18 @@ impl ActionRingConfig {
     /// [`Self::effective_layout`] resolves `app` to, or `None` when the
     /// default layout applies.
     #[must_use]
-    pub fn profile_for<'a>(&'a self, aliases: &AppAliases, app: &str) -> Option<&'a str> {
+    pub fn profile_for<'a>(
+        &'a self,
+        aliases: &AppAliases,
+        app: &AppId,
+    ) -> Option<&'a AppProfileKey> {
         profile_key_for(&self.per_app, aliases, app)
     }
 
     /// The complete layout of the main ring saved under the profile key
     /// `key`. See [`Self::ring_profile_layout`].
     #[must_use]
-    pub fn profile_layout(&self, key: Option<&str>) -> ActionRingLayout {
+    pub fn profile_layout(&self, key: Option<&AppProfileKey>) -> ActionRingLayout {
         self.ring_profile_layout(None, key)
     }
 
@@ -677,7 +682,11 @@ impl ActionRingConfig {
     /// layout from the default, and the editor must show the layout that
     /// edit changes. An unknown ring shows as empty.
     #[must_use]
-    pub fn ring_profile_layout(&self, ring: Option<&str>, key: Option<&str>) -> ActionRingLayout {
+    pub fn ring_profile_layout(
+        &self,
+        ring: Option<&str>,
+        key: Option<&AppProfileKey>,
+    ) -> ActionRingLayout {
         let Some((default, per_app)) = self.layouts(ring) else {
             return ActionRingLayout::empty();
         };
@@ -685,10 +694,6 @@ impl ActionRingConfig {
             .unwrap_or(default)
             .clone()
     }
-}
-
-const fn default_true() -> bool {
-    true
 }
 
 #[cfg(test)]

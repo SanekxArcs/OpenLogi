@@ -6,9 +6,9 @@
 //! never takes input: the hint names the gestures, and the button runs them.
 
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, Context, FontWeight, Hsla, IntoElement,
-    ParentElement, Render, SharedString, Size, Styled, Window, WindowBackgroundAppearance,
-    WindowHandle, WindowKind, WindowOptions, div, prelude::FluentBuilder as _, px, svg,
+    AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, Context, FontWeight, Hsla,
+    IntoElement, ParentElement, Render, SharedString, Size, Styled, Window, WindowHandle,
+    WindowOptions, div, prelude::FluentBuilder as _, px, svg,
 };
 use openlogi_core::binding::GestureDirection;
 use openlogi_ipc::{ActionRingPresentation, GestureHint, GestureHintObservation};
@@ -217,7 +217,7 @@ pub(crate) fn follow(cx: &mut App, mut observed: mpsc::UnboundedReceiver<Gesture
                 warn!(%error, "could not connect to the display for the gesture hint");
                 continue;
             }
-            cx.update(|cx| present(cx, observed.shown));
+            present(cx, observed.shown).await;
         }
     })
     .detach();
@@ -227,12 +227,13 @@ pub(crate) fn follow(cx: &mut App, mut observed: mpsc::UnboundedReceiver<Gesture
 ///
 /// Every hold opens its hint where the pointer is then, so a hint still open
 /// is closed first rather than updated where an earlier hold left it.
-pub(crate) fn present(cx: &mut App, hint: Option<GestureHint>) {
-    let open: Vec<WindowHandle<GestureHintView>> = cx
-        .windows()
-        .iter()
-        .filter_map(AnyWindowHandle::downcast::<GestureHintView>)
-        .collect();
+pub(crate) async fn present(cx: &mut AsyncApp, hint: Option<GestureHint>) {
+    let open: Vec<WindowHandle<GestureHintView>> = cx.update(|cx| {
+        cx.windows()
+            .iter()
+            .filter_map(AnyWindowHandle::downcast::<GestureHintView>)
+            .collect()
+    });
     for view in open {
         let _ = view.update(cx, |_, window, _| window.remove_window());
     }
@@ -240,14 +241,15 @@ pub(crate) fn present(cx: &mut App, hint: Option<GestureHint>) {
         return;
     };
     let size = Size::new(px(WIDTH), px(HEIGHT));
-    let mut placement =
-        match PointerPlacement::capture(cx, size, PointerAnchor::Centred, window_options()) {
-            Ok(placement) => placement,
-            Err(error) => {
-                warn!(%error, "could not locate the pointer for the gesture hint");
-                return;
-            }
-        };
+    let mut placement = match cx
+        .update(|cx| PointerPlacement::capture(cx, size, PointerAnchor::Centred, window_options()))
+    {
+        Ok(placement) => placement,
+        Err(error) => {
+            warn!(%error, "could not locate the pointer for the gesture hint");
+            return;
+        }
+    };
     let title = window_title();
     // The shared opener remembers a compositor that refuses layer-shell, so
     // later hints go straight to the fallback surface.
@@ -255,14 +257,16 @@ pub(crate) fn present(cx: &mut App, hint: Option<GestureHint>) {
         .openings()
         .into_iter()
         .map(|options| vec![options]);
-    let opened = crate::platform::open_first(alternatives.collect(), |options| {
+    let opened = crate::platform::open_first(alternatives.collect(), async |options| {
         let hint = hint.clone();
         let title = title.clone();
         cx.open_window(options, move |window, cx| {
             window.set_window_title(&title);
             cx.new(|_| GestureHintView { hint })
         })
-    });
+        .await
+    })
+    .await;
     let Some(handle) = opened else {
         return;
     };
@@ -280,18 +284,7 @@ pub(crate) fn present(cx: &mut App, hint: Option<GestureHint>) {
 }
 
 fn window_options() -> WindowOptions {
-    WindowOptions {
-        titlebar: None,
-        focus: false,
-        show: true,
-        kind: WindowKind::PopUp,
-        is_movable: false,
-        is_resizable: false,
-        is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some(APP_ID.to_string()),
-        ..WindowOptions::default()
-    }
+    crate::platform::window_options(APP_ID)
 }
 
 #[cfg(test)]
@@ -363,22 +356,22 @@ mod tests {
     /// Placement needs a real display, so the window under test is opened
     /// directly; `present` then owns closing it.
     #[gpui::test]
-    fn a_hint_closes_when_nothing_shows(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| present(cx, None));
+    async fn a_hint_closes_when_nothing_shows(cx: &mut gpui::TestAppContext) {
+        let mut app = cx.to_async();
+        present(&mut app, None).await;
         assert!(shown(cx).is_empty(), "nothing showing opens nothing");
 
-        cx.update(|cx| {
-            cx.open_window(window_options(), |_, cx| {
-                cx.new(|_| GestureHintView {
-                    hint: hint("Voice input"),
-                })
+        app.open_window(window_options(), |_, cx| {
+            cx.new(|_| GestureHintView {
+                hint: hint("Voice input"),
             })
-            .expect("a test window opens");
-        });
+        })
+        .await
+        .expect("a test window opens");
         cx.run_until_parked();
         assert_eq!(shown(cx), ["Voice input"]);
 
-        cx.update(|cx| present(cx, None));
+        present(&mut app, None).await;
         cx.run_until_parked();
         assert!(shown(cx).is_empty(), "nothing showing closes the window");
     }

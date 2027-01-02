@@ -17,8 +17,6 @@ use gpui::{
     App, Context, IntoElement, ParentElement, Rems, Render, SharedString, Styled, Subscription,
     Window, div, px, relative, rems,
 };
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::slider::Slider;
 use gpui_kit::component::{Disableable as _, Selectable as _, h_flex, v_flex};
 use openlogi_core::config::MomentumScrolling;
@@ -26,7 +24,7 @@ use openlogi_core::config::MomentumScrolling;
 use super::glide_shape::glide_shape_picker;
 use crate::state::{AppState, StateEvent};
 use crate::ui::commit_slider::{CommitSlider, SliderRange};
-use crate::ui::components::{Toggle, control_button, toggle_row};
+use crate::ui::components::{Confirmation, Toggle, control_button, toggle_row};
 use crate::ui::slider_row::SliderRow;
 use crate::ui::theme::{self, CARD_PAD, Palette, Typography as _};
 
@@ -34,19 +32,16 @@ use crate::ui::theme::{self, CARD_PAD, Palette, Typography as _};
 /// the Pointer tab's column minimum.
 const SLIDER_CELL_MIN_W: Rems = rems(25.);
 
-/// Stops on every setting's slider.
 const STOPS: usize = 7;
-/// The last stop's index.
 #[expect(clippy::cast_possible_truncation, reason = "seven stops")]
 const LAST_STOP: u8 = (STOPS - 1) as u8;
 
-/// Each setting's seven values, low to high, with its default in the middle.
+/// Low to high, with the default in the middle.
 const PIXELS_PER_NOTCH: [u16; STOPS] = [16, 20, 24, 28, 34, 42, 52];
 const MAX_GLIDE_SPEEDS: [u16; STOPS] = [2500, 4000, 6000, 8000, 10000, 12500, 15000];
 const GLIDE_LENGTHS: [u16; STOPS] = [150, 200, 300, 400, 550, 800, 1200];
 const REPEAT_BOOSTS: [u16; STOPS] = [100, 115, 125, 135, 150, 175, 200];
 
-/// The stop nearest `value`.
 fn nearest_stop(stops: &[u16; STOPS], value: u16) -> u8 {
     let index = stops
         .iter()
@@ -56,12 +51,10 @@ fn nearest_stop(stops: &[u16; STOPS], value: u16) -> u8 {
     u8::try_from(index).unwrap_or(LAST_STOP)
 }
 
-/// The value at stop `index`.
 fn stop_value(stops: &[u16; STOPS], index: u8) -> u16 {
     stops[usize::from(index.min(LAST_STOP))]
 }
 
-/// One of momentum scrolling's slider settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MomentumSetting {
     PixelsPerNotch,
@@ -79,7 +72,6 @@ impl MomentumSetting {
         Self::RepeatBoost,
     ];
 
-    /// The setting's seven values, low to high.
     const fn stops(self) -> &'static [u16; STOPS] {
         match self {
             Self::PixelsPerNotch => &PIXELS_PER_NOTCH,
@@ -89,7 +81,6 @@ impl MomentumSetting {
         }
     }
 
-    /// The setting's stored value in `momentum`.
     const fn get(self, momentum: &MomentumScrolling) -> u16 {
         match self {
             Self::PixelsPerNotch => momentum.pixels_per_notch,
@@ -99,7 +90,6 @@ impl MomentumSetting {
         }
     }
 
-    /// Store `value` as the setting in `momentum`.
     const fn set(self, momentum: &mut MomentumScrolling, value: u16) {
         match self {
             Self::PixelsPerNotch => momentum.pixels_per_notch = value,
@@ -109,7 +99,6 @@ impl MomentumSetting {
         }
     }
 
-    /// `value` as the setting's row shows it.
     fn format(self, value: u16) -> String {
         match self {
             Self::PixelsPerNotch => format!("{value} px"),
@@ -131,7 +120,6 @@ pub enum MomentumScope {
     SelectedDevice,
 }
 
-/// One setting and its slider.
 struct Setting {
     setting: MomentumSetting,
     slider: CommitSlider<u8>,
@@ -153,9 +141,8 @@ impl Setting {
         Self { setting, slider }
     }
 
-    /// Re-seat the thumb on the committed value unless mid-drag, and answer
-    /// the value to show: the committed one at rest — a hand-edited config
-    /// may hold one between stops — or the stop under a dragged thumb.
+    /// At rest the committed value, because a hand-edited config may hold one
+    /// between stops; mid-drag the stop under the thumb.
     fn shown(&self, momentum: &MomentumScrolling, window: &mut Window, cx: &mut App) -> u16 {
         let stops = self.setting.stops();
         let committed = self.setting.get(momentum);
@@ -170,10 +157,9 @@ impl Setting {
         }
     }
 
-    /// Put the thumb exactly on stop `index`. The slider snaps its value to
-    /// whole stops but draws the thumb wherever the pointer is, during a drag
-    /// and after the release; re-seating it every frame makes the thumb jump
-    /// from stop to stop instead.
+    /// The slider snaps its value to whole stops but draws the thumb wherever the
+    /// pointer is, during a drag and after the release; re-seating it every frame
+    /// makes the thumb jump from stop to stop instead.
     fn settle_thumb(&self, index: u8, window: &mut Window, cx: &mut App) {
         let state = self.slider.slider();
         let at = f32::from(index) / f32::from(LAST_STOP);
@@ -194,7 +180,6 @@ pub struct MomentumPanel {
     _state_obs: Subscription,
 }
 
-/// Commit `scope`'s momentum settings with `change` applied.
 pub(super) fn commit(
     cx: &mut App,
     scope: MomentumScope,
@@ -214,18 +199,15 @@ pub(super) fn commit(
     });
 }
 
-/// What a [`MomentumPanel`] renders from, read once per frame.
+/// Read once per frame.
 #[derive(Clone, Copy, Debug, Default)]
 struct Snapshot {
-    /// The settings the panel edits.
     momentum: MomentumScrolling,
     /// Whether the selected mouse has its own settings.
     has_override: bool,
-    /// How many saved mice have their own settings.
     override_count: usize,
-    /// Whether the selected mouse's Smooth wheel is on.
     smooth_wheel: bool,
-    /// Whether this link can smooth the selected mouse's wheel.
+    /// Over the current link.
     can_smooth: bool,
 }
 
@@ -448,48 +430,33 @@ fn scope_line(
         )
 }
 
-/// Turning the glide on while this mouse's Smooth wheel is off: ask to turn
-/// both on, since the glide does nothing without it. Cancel changes nothing.
+/// The glide does nothing without this mouse's Smooth wheel.
 fn confirm_turning_on_with_smooth_wheel(window: &mut Window, cx: &mut App) {
-    window.open_alert_dialog(cx, |alert, _, _| {
-        alert
-            .title(tr!("pointer.momentum_turn_on_both_title"))
-            .description(tr!("pointer.momentum_turn_on_both_description"))
-            .button_props(
-                DialogButtonProps::default()
-                    .ok_text(tr!("pointer.momentum_turn_on_both"))
-                    .cancel_text(tr!("common.cancel"))
-                    .show_cancel(true),
-            )
-            .on_ok(|_, _, cx| {
-                AppState::apply(cx, |state| state.commit_glide_with_smooth_wheel(true));
-                true
-            })
+    Confirmation::new(|| {
+        (
+            tr!("pointer.momentum_turn_on_both_title"),
+            tr!("pointer.momentum_turn_on_both_description"),
+            tr!("pointer.momentum_turn_on_both"),
+        )
+    })
+    .open(window, cx, |_, cx| {
+        AppState::apply(cx, |state| state.commit_glide_with_smooth_wheel(true));
     });
 }
 
-/// Turning off this mouse's Smooth wheel while the glide is on: ask to turn
-/// both off, since the glide does nothing without it. Cancel changes nothing.
 pub(crate) fn confirm_turning_off_with_smooth_wheel(window: &mut Window, cx: &mut App) {
-    window.open_alert_dialog(cx, |alert, _, _| {
-        alert
-            .title(tr!("pointer.momentum_turn_off_both_title"))
-            .description(tr!("pointer.momentum_turn_off_both_description"))
-            .button_props(
-                DialogButtonProps::default()
-                    .ok_text(tr!("pointer.momentum_turn_off_both"))
-                    .cancel_text(tr!("common.cancel"))
-                    .show_cancel(true),
-            )
-            .on_ok(|_, _, cx| {
-                AppState::apply(cx, |state| state.commit_glide_with_smooth_wheel(false));
-                true
-            })
+    Confirmation::new(|| {
+        (
+            tr!("pointer.momentum_turn_off_both_title"),
+            tr!("pointer.momentum_turn_off_both_description"),
+            tr!("pointer.momentum_turn_off_both"),
+        )
+    })
+    .open(window, cx, |_, cx| {
+        AppState::apply(cx, |state| state.commit_glide_with_smooth_wheel(false));
     });
 }
 
-/// Puts every setting in `scope` back to its default, leaving the switch as
-/// it is. Disabled while they already are.
 fn reset_button(scope: MomentumScope, momentum: MomentumScrolling) -> impl IntoElement {
     let defaults = MomentumScrolling {
         enabled: momentum.enabled,
@@ -502,8 +469,6 @@ fn reset_button(scope: MomentumScope, momentum: MomentumScrolling) -> impl IntoE
         .on_click(move |_, _, cx| commit(cx, scope, |m| *m = defaults))
 }
 
-/// A setting's label, live value and what it does, then its slider over the
-/// seven stops with a mark under each.
 fn slider_row(
     pal: Palette,
     label: SharedString,
@@ -525,8 +490,8 @@ fn slider_row(
     .description(description)
 }
 
-/// A mark under each of the slider's stops. The slider centres its thumb on
-/// its track's fraction, so a mark at the same fraction sits under it.
+/// The slider centres its thumb on its track's fraction, so a mark at the same
+/// fraction sits under it.
 fn stop_marks(pal: Palette) -> impl IntoElement {
     div()
         .relative()
@@ -554,7 +519,7 @@ mod tests {
     use crate::services::assets::AssetResolver;
     use crate::state::{Sources, tests::direct_inventory};
 
-    /// The middle stop, where every default sits.
+    /// Where every default sits.
     const MIDDLE_STOP: u8 = LAST_STOP / 2;
 
     #[test]
@@ -600,19 +565,17 @@ mod tests {
         assert_eq!(nearest_stop(&MAX_GLIDE_SPEEDS, u16::MAX), LAST_STOP);
     }
 
-    /// Each scope commits to its own settings: Settings → General to the
-    /// app-wide default, the Pointer tab to the selected mouse's override.
     #[gpui::test]
     fn each_scope_commits_its_own_settings(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         cx.update(|cx| {
             let resolver = AssetResolver::new();
             let (commands, _receiver) = tokio::sync::mpsc::unbounded_channel();
-            let inventories = [direct_inventory([1, 2, 3, 4])];
+            let inventories = [direct_inventory([1, 2, 3, 4].into())];
             let state = cx.new(|_| {
                 AppState::new(Sources {
                     inventories: &inventories,
-                    ..Sources::in_memory(Config::ephemeral(), &resolver, commands)
+                    ..Sources::in_memory(Config::default(), &resolver, commands)
                 })
             });
             AppState::set_global(state, cx);
@@ -621,7 +584,6 @@ mod tests {
             cx.add_window_view(|_, cx| MomentumPanel::new(MomentumScope::SelectedDevice, cx));
 
         cx.update(|_, cx| commit(cx, MomentumScope::SelectedDevice, |m| m.glide_ms = 1200));
-        // The card now says the mouse has its own settings, with a way back.
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.update(|_, cx| {
             let state = AppState::try_read(cx).expect("state is installed");

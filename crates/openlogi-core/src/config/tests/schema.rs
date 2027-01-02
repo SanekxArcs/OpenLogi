@@ -1,13 +1,76 @@
-//! Schema versions and the strictness of the current one.
-
 use std::collections::BTreeSet;
 
 use super::*;
 
 #[test]
+fn config_keys_preserve_released_spellings_and_exact_identity() {
+    let source = r#"schema_version = 13
+selected_device = "serial:MiXeD"
+[devices."serial:MiXeD"]
+host_switch_targets = ["Legacy Model", "serial:mixed"]
+[devices."serial:mixed"]
+enabled = false
+[devices."Legacy Model"]
+"#;
+    let config: Config = toml::from_str(source).expect("released string keys");
+    let physical =
+        crate::device_order::PhysicalDeviceKey::parse("serial:MiXeD").expect("physical serial key");
+    let key = ConfigKey::from(physical.clone());
+    assert_eq!(key, physical.as_ref().clone());
+    assert_eq!(config.selected_device(), Some(&key));
+    assert!(config.device(&key).enabled);
+    assert!(
+        !config
+            .device(&ConfigKey::legacy_model("serial:mixed"))
+            .enabled
+    );
+    assert_eq!(
+        config
+            .devices
+            .keys()
+            .map(ConfigKey::as_str)
+            .collect::<Vec<_>>(),
+        ["Legacy Model", "serial:MiXeD", "serial:mixed"]
+    );
+    assert_eq!(
+        config
+            .device(&key)
+            .host_switch_targets
+            .iter()
+            .map(ConfigKey::as_str)
+            .collect::<Vec<_>>(),
+        ["Legacy Model", "serial:mixed"]
+    );
+    let encoded = toml::to_string(&config).expect("serialize keys");
+    let value: toml::Value = toml::from_str(&encoded).expect("saved TOML");
+    let original: toml::Value = toml::from_str(source).expect("original TOML");
+    assert_eq!(value["selected_device"], original["selected_device"]);
+    assert_eq!(
+        value["devices"]
+            .as_table()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        original["devices"]
+            .as_table()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        value["devices"]["serial:MiXeD"]["host_switch_targets"],
+        original["devices"]["serial:MiXeD"]["host_switch_targets"]
+    );
+    let keys = std::collections::HashSet::from([
+        key.clone(),
+        ConfigKey::legacy_model("serial:mixed"),
+        key,
+    ]);
+    assert_eq!(keys.len(), 2);
+}
+
+#[test]
 fn rejects_next_schema_version_but_accepts_v1() {
-    // A future version is rejected loudly; the current and older versions
-    // load (older ones migrate through the shim).
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("config.toml");
     let future = SCHEMA_VERSION + 1;
@@ -52,10 +115,18 @@ fn v9_without_disabled_keys_loads_and_a_save_stamps_the_current_schema() {
 
     let (mut config, mut file) = ConfigFile::load_from_path(&path).expect("load v9 config");
     assert_eq!(config.schema_version, SCHEMA_VERSION);
-    assert_eq!(config.disabled_keys("keyboard"), None);
+    assert_eq!(
+        config
+            .device(&ConfigKey::legacy_model("keyboard"))
+            .disabled_keys
+            .as_ref(),
+        None
+    );
 
     let disabled_keys = BTreeSet::from([DisableKey::CapsLock, DisableKey::WindowsCommand]);
-    config.set_disabled_keys("keyboard", disabled_keys.clone());
+    config.edit_device(&ConfigKey::legacy_model("keyboard"), |device| {
+        device.disabled_keys = Some(disabled_keys.clone());
+    });
     file.save(&config).expect("save v10 config");
 
     let saved = fs::read_to_string(&path).expect("read saved config");
@@ -64,7 +135,73 @@ fn v9_without_disabled_keys_loads_and_a_save_stamps_the_current_schema() {
         "saved header: {saved}"
     );
     let reloaded = Config::load_from_path(&path).expect("reload v10 config");
-    assert_eq!(reloaded.disabled_keys("keyboard"), Some(&disabled_keys));
+    assert_eq!(
+        reloaded
+            .device(&ConfigKey::legacy_model("keyboard"))
+            .disabled_keys
+            .as_ref(),
+        Some(&disabled_keys)
+    );
+}
+
+#[test]
+fn a_v12_file_keeps_its_settings_when_a_drag_hold_moves_it_to_the_current_schema() {
+    use crate::binding::{DragHoldBinding, HeldDrag, WheelHoldBinding};
+    use crate::config::MicrophoneIndicatorPosition;
+
+    const KEY: &str = "unit:4f4c4401";
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("config.toml");
+    fs::write(
+        &path,
+        r#"schema_version = 12
+[app_settings]
+microphone_mute_indicator = true
+microphone_indicator_position = "bottom_left"
+[flow]
+clipboard = false
+[devices."unit:4f4c4401".bindings]
+Back = "MouseButton6"
+Forward = { click = "Copy", wheel = "HorizontalScroll" }
+"#,
+    )
+    .expect("write v12 config");
+
+    let (mut config, mut file) = ConfigFile::load_from_path(&path).expect("load v12 config");
+    config.edit_device(&ConfigKey::legacy_model(KEY), |device| {
+        device.set_drag_hold(ButtonId::Back, Some(HeldDrag::TwoFingerSwipe));
+    });
+    file.save(&config).expect("save the current schema");
+
+    let saved = fs::read_to_string(&path).expect("read saved config");
+    assert!(
+        saved.starts_with(&format!("schema_version = {SCHEMA_VERSION}\n")),
+        "saved header: {saved}"
+    );
+    let reloaded = Config::load_from_path(&path).expect("reload the current schema");
+    assert!(reloaded.app_settings.microphone_mute_indicator);
+    assert_eq!(
+        reloaded.app_settings.microphone_indicator_position,
+        MicrophoneIndicatorPosition::BottomLeft
+    );
+    assert!(!reloaded.flow.clipboard);
+    assert_eq!(
+        reloaded.device(&ConfigKey::legacy_model(KEY)).bindings,
+        BTreeMap::from([
+            (
+                ButtonId::Back,
+                Binding::DragHold(DragHoldBinding::new(
+                    Action::MouseButton6,
+                    HeldDrag::TwoFingerSwipe
+                ))
+            ),
+            (
+                ButtonId::Forward,
+                Binding::WheelHold(WheelHoldBinding::horizontal_scroll(Action::Copy))
+            ),
+        ])
+    );
 }
 
 #[test]
@@ -154,14 +291,21 @@ fn a_held_shortcut_saves_as_a_bare_chord_until_it_is_named() {
 
     let (mut config, mut file) = ConfigFile::load_from_path(&path).expect("load v11 config");
     assert_eq!(
-        config.stored_bindings("mouse").get(&ButtonId::Forward),
+        config
+            .device(&ConfigKey::legacy_model("mouse"))
+            .bindings
+            .get(&ButtonId::Forward),
         Some(&Binding::Single(Action::HoldShortcut(hold("Ctrl+Space"))))
     );
 
     let named = Action::HoldShortcut(
         hold("Ctrl+K").with_label(Some(ShortcutLabel::try_new("Talk").expect("valid name"))),
     );
-    config.set_binding("mouse", ButtonId::Back, Binding::Single(named.clone()));
+    config.edit_device(&ConfigKey::legacy_model("mouse"), |device| {
+        device
+            .bindings
+            .insert(ButtonId::Back, Binding::Single(named.clone()));
+    });
     file.save(&config).expect("save config");
 
     let saved = fs::read_to_string(&path).expect("read saved config");
@@ -171,7 +315,10 @@ fn a_held_shortcut_saves_as_a_bare_chord_until_it_is_named() {
     );
     let reloaded = Config::load_from_path(&path).expect("reload config");
     assert_eq!(
-        reloaded.stored_bindings("mouse").get(&ButtonId::Back),
+        reloaded
+            .device(&ConfigKey::legacy_model("mouse"))
+            .bindings
+            .get(&ButtonId::Back),
         Some(&Binding::Single(named))
     );
 }
@@ -196,7 +343,10 @@ fn v11_shortcuts_load_unnamed_and_save_as_bare_chords_beside_named_ones() {
 
     let (mut config, mut file) = ConfigFile::load_from_path(&path).expect("load v11 config");
     assert_eq!(config.schema_version, SCHEMA_VERSION);
-    let bindings = config.stored_bindings("mouse");
+    let bindings = config
+        .device(&ConfigKey::legacy_model("mouse"))
+        .bindings
+        .clone();
     assert_eq!(
         bindings.get(&ButtonId::Back),
         Some(&Binding::Single(unnamed("Ctrl+K")))
@@ -210,12 +360,18 @@ fn v11_shortcuts_load_unnamed_and_save_as_bare_chords_beside_named_ones() {
     );
     assert_eq!(
         config
-            .per_app_overrides("mouse", "com.example.editor")
+            .device(&ConfigKey::legacy_model("mouse"))
+            .per_app_overrides(&"com.example.editor".into())
             .and_then(|overrides| overrides.get(&ButtonId::Forward)),
         Some(&unnamed("Ctrl+J"))
     );
     assert_eq!(
-        config.action_ring("mouse").default.items[0].action(),
+        config
+            .device(&ConfigKey::legacy_model("mouse"))
+            .action_ring
+            .default
+            .items[0]
+            .action(),
         Some(&unnamed("Ctrl+L"))
     );
 
@@ -224,13 +380,14 @@ fn v11_shortcuts_load_unnamed_and_save_as_bare_chords_beside_named_ones() {
         CustomShortcut::new("Ctrl+J".parse().expect("valid chord"))
             .with_label(Some(ShortcutLabel::try_new("Jump").expect("valid name"))),
     );
-    config.set_per_app_binding(
-        "mouse",
-        "com.example.editor",
-        ButtonId::Forward,
-        Some(named.clone()),
-    );
-    file.save(&config).expect("save v12 config");
+    config.edit_device(&ConfigKey::legacy_model("mouse"), |device| {
+        device.set_per_app_binding(
+            &"com.example.editor".into(),
+            ButtonId::Forward,
+            Some(named.clone()),
+        );
+    });
+    file.save(&config).expect("save config");
 
     let saved = fs::read_to_string(&path).expect("read saved config");
     assert!(
@@ -248,12 +405,84 @@ fn v11_shortcuts_load_unnamed_and_save_as_bare_chords_beside_named_ones() {
         "the name is saved: {saved}"
     );
 
-    let reloaded = Config::load_from_path(&path).expect("reload v12 config");
+    let reloaded = Config::load_from_path(&path).expect("reload config");
     assert_eq!(
         reloaded
-            .per_app_overrides("mouse", "com.example.editor")
+            .device(&ConfigKey::legacy_model("mouse"))
+            .per_app_overrides(&"com.example.editor".into())
             .and_then(|overrides| overrides.get(&ButtonId::Forward)),
         Some(&named)
     );
-    assert_eq!(reloaded.stored_bindings("mouse"), bindings);
+    assert_eq!(
+        reloaded.device(&ConfigKey::legacy_model("mouse")).bindings,
+        bindings
+    );
+}
+
+/// Two lineages wrote schema 13: one with a list of ring items, named rings
+/// and named shortcuts, one with drag holds and eight ring slots. Both load.
+#[test]
+fn both_shapes_of_a_v13_file_load_and_save_as_the_current_schema() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("config.toml");
+    let mouse = ConfigKey::legacy_model("mouse");
+
+    fs::write(
+        &path,
+        r#"schema_version = 13
+[app_settings]
+action_feedback = false
+gesture_hint_delay = 300
+[devices.mouse.bindings]
+Back = { ShowNamedActionsRing = "Web" }
+Forward = { CustomShortcut = { keys = "Ctrl+J", label = "Jump" } }
+[[devices.mouse.action_ring.default.items]]
+label = "Edit"
+color = "green"
+folder = [{ action = "Copy" }, { action = "Paste", lucide = "bike" }]
+[[devices.mouse.action_ring.rings.Web.default.items]]
+action = "NewTab"
+"#,
+    )
+    .expect("write config");
+    let (config, mut file) = ConfigFile::load_from_path(&path).expect("load the ring lineage");
+    let ring = &config.device(&mouse).action_ring;
+    assert_eq!(ring.default.items[0].children().map(<[_]>::len), Some(2));
+    assert_eq!(
+        ring.rings["Web"].default.items[0].action(),
+        Some(&Action::NewTab)
+    );
+    assert!(!config.app_settings.action_feedback);
+    let devices = config.devices.clone();
+    file.save(&config).expect("save config");
+    let saved = fs::read_to_string(&path).expect("read saved config");
+    assert!(saved.starts_with(&format!("schema_version = {SCHEMA_VERSION}\n")));
+    let reloaded = Config::load_from_path(&path).expect("reload config");
+    assert_eq!(reloaded.devices, devices);
+
+    fs::write(
+        &path,
+        r#"schema_version = 13
+[app_settings]
+microphone_mute_indicator = true
+[devices.mouse.bindings]
+Back = { click = "BrowserBack", drag = "TwoFingerSwipe" }
+[devices.mouse.action_ring.default.slots]
+Top = { action = "Copy" }
+Right = { action = "Paste" }
+"#,
+    )
+    .expect("write config");
+    let config = Config::load_from_path(&path).expect("load the drag-hold lineage");
+    let device = config.device(&mouse);
+    assert!(device.bindings[&ButtonId::Back].is_drag_hold());
+    let actions: Vec<_> = device
+        .action_ring
+        .default
+        .items
+        .iter()
+        .map(|item| item.action().cloned())
+        .collect();
+    assert_eq!(actions, [Some(Action::Copy), Some(Action::Paste)]);
+    assert!(config.app_settings.microphone_mute_indicator);
 }

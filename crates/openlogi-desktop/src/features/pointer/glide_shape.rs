@@ -19,9 +19,7 @@ use crate::ui::choice_card::ChoiceCard;
 use crate::ui::slider_row::SliderRow;
 use crate::ui::theme::{ACCENT_BLUE, FocusRingStyle as _, Palette, Typography as _};
 
-/// Points each curve is drawn through.
 const SAMPLES: u16 = 48;
-/// Height of a tile's plot.
 const PLOT_HEIGHT: f32 = 64.0;
 
 /// One tile's curve as fractions of its plot: how high it starts and how far
@@ -33,16 +31,14 @@ struct CurveGeometry {
     width: f32,
 }
 
-/// Where `value`, already inside `min..=max`, sits in that range, `0.0` to
-/// `1.0`, on a log scale: each setting's stops grow by ratios, so equal
-/// steps read as equal moves.
+/// `value` is already inside `min..=max`. On a log scale: each setting's stops
+/// grow by ratios, so equal steps read as equal moves.
 fn position(value: f64, min: u16, max: u16) -> f64 {
     let (min, max) = (f64::from(min), f64::from(max));
     (value / min).ln() / (max / min).ln()
 }
 
-/// `shape`'s curve under `params` — the settings the sliders show, a dragged
-/// thumb's stop included, so the curves move with the drag.
+/// `params` include a dragged thumb's stop, so the curves move with the drag.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "plot fractions in 0..=1 fit an f32"
@@ -82,8 +78,6 @@ fn geometry(shape: GlideShape, params: &MomentumParams) -> CurveGeometry {
     }
 }
 
-/// The curve through `plot`, from its top-left start to where it reaches the
-/// baseline, then along the baseline to the plot's right edge.
 fn curve_path(plot: Bounds<Pixels>, shape: GlideShape, top: f32, width: f32) -> PathBuilder {
     let curve = GlideCurve::new(1.0, shape, Duration::from_secs(1));
     let duration = curve.duration();
@@ -154,8 +148,6 @@ fn shape_hint(shape: GlideShape) -> SharedString {
     }
 }
 
-/// One shape's tile: its curve over its name and hint, ringed in the accent
-/// colour while it is the `current` shape. Clicking it picks the shape.
 fn tile(
     scope: MomentumScope,
     shape: GlideShape,

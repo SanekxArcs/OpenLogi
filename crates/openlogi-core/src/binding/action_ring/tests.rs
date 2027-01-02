@@ -308,11 +308,11 @@ fn named_rings_resolve_their_own_layouts() {
 
     let aliases = AppAliases::default();
     assert_eq!(
-        config.effective_ring_layout(Some("Browser"), &aliases, Some("other")),
+        config.effective_ring_layout(Some("Browser"), &aliases, Some(&"other".into())),
         Some(layout_of([Action::NewTab]))
     );
     assert_eq!(
-        config.effective_ring_layout(Some("Browser"), &aliases, Some("com.apple.Safari")),
+        config.effective_ring_layout(Some("Browser"), &aliases, Some(&"com.apple.Safari".into())),
         Some(layout_of([Action::CloseTab]))
     );
     assert_eq!(
@@ -350,22 +350,22 @@ fn app_layout_replaces_the_default_layout() {
     let safari = layout_of([Action::NewTab]);
     config
         .per_app
-        .insert("com.apple.Safari".to_string(), safari.clone());
+        .insert("com.apple.Safari".into(), safari.clone());
 
     let aliases = AppAliases::default();
     assert_eq!(
-        config.effective_layout(&aliases, Some("com.apple.Safari")),
+        config.effective_layout(&aliases, Some(&"com.apple.Safari".into())),
         safari
     );
     assert_eq!(
-        config.effective_layout(&aliases, Some("other")),
+        config.effective_layout(&aliases, Some(&"other".into())),
         config.default
     );
     assert_eq!(
-        config.profile_for(&aliases, "com.apple.Safari"),
-        Some("com.apple.Safari")
+        config.profile_for(&aliases, &"com.apple.Safari".into()),
+        Some(&"com.apple.Safari".into())
     );
-    assert_eq!(config.profile_for(&aliases, "other"), None);
+    assert_eq!(config.profile_for(&aliases, &"other".into()), None);
 }
 
 #[test]
@@ -374,18 +374,18 @@ fn a_ring_layout_keyed_by_executable_survives_a_versioned_install_path() {
     let sharex = layout_of([Action::Copy]);
     config
         .per_app
-        .insert("exe:sharex.exe".to_string(), sharex.clone());
+        .insert("exe:sharex.exe".into(), sharex.clone());
 
     let aliases = AppAliases::default();
     assert_eq!(
         config.effective_layout(
             &aliases,
-            Some(r"c:\program files\windowsapps\sharex_17.1_x64\sharex.exe")
+            Some(&r"c:\program files\windowsapps\sharex_17.1_x64\sharex.exe".into())
         ),
         sharex
     );
     assert_eq!(
-        config.effective_layout(&aliases, Some("com.getsharex.exe")),
+        config.effective_layout(&aliases, Some(&"com.getsharex.exe".into())),
         config.default,
         "a bundle id is never reinterpreted as an executable"
     );
@@ -404,20 +404,22 @@ fn an_editor_sees_only_the_layout_saved_under_its_key() {
     .expect("alias table");
     let (copy, paste) = (layout_of([Action::Copy]), layout_of([Action::Paste]));
     let mut config = ActionRingConfig::default();
-    config
-        .per_app
-        .insert("exe:sharex.exe".to_string(), copy.clone());
-    config
-        .per_app
-        .insert("app:sharex".to_string(), paste.clone());
+    config.per_app.insert("exe:sharex.exe".into(), copy.clone());
+    config.per_app.insert("app:sharex".into(), paste.clone());
     let path = r"c:\tools\sharex.exe";
 
-    assert_eq!(config.effective_layout(&apps, Some(path)), copy);
-    assert_eq!(config.effective_layout(&apps, Some("sharex-id")), paste);
-    assert_eq!(config.profile_layout(Some(path)), config.default);
-    assert_eq!(config.profile_layout(Some("sharex-id")), config.default);
-    assert_eq!(config.profile_layout(Some("exe:sharex.exe")), copy);
-    assert_eq!(config.profile_layout(Some("app:sharex")), paste);
+    assert_eq!(config.effective_layout(&apps, Some(&path.into())), copy);
+    assert_eq!(
+        config.effective_layout(&apps, Some(&"sharex-id".into())),
+        paste
+    );
+    assert_eq!(config.profile_layout(Some(&path.into())), config.default);
+    assert_eq!(
+        config.profile_layout(Some(&"sharex-id".into())),
+        config.default
+    );
+    assert_eq!(config.profile_layout(Some(&"exe:sharex.exe".into())), copy);
+    assert_eq!(config.profile_layout(Some(&"app:sharex".into())), paste);
     assert_eq!(config.profile_layout(None), config.default);
 }
 

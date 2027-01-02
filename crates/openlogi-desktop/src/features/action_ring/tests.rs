@@ -1,5 +1,5 @@
 use gpui::{TestAppContext, VisualTestContext, size};
-use openlogi_core::binding::{Action, KeyCombo, RingAction};
+use openlogi_core::binding::{Action, KeyCombo, RingAction, WorkflowStep};
 use openlogi_core::color::Rgb;
 use openlogi_core::config::Config;
 
@@ -8,7 +8,6 @@ use crate::platform::launchable::LaunchableApp;
 use crate::services::assets::AssetResolver;
 use crate::state::Sources;
 
-/// A ring whose top slot sends `Super+K`, optionally named by the user.
 fn shortcut_layout(label: Option<&str>) -> ActionRingLayout {
     let combo: KeyCombo = "Super+K".parse().expect("a valid chord");
     let action =
@@ -33,8 +32,8 @@ fn preview_names_an_unlabelled_slot_by_its_action() {
     assert_eq!(entry_caption(&layout.items[0]).as_ref(), "Super+K");
 }
 
-/// The panel in a column narrower than the ring and the slot editor side
-/// by side, as the Actions Ring tab is at the main window's minimum width.
+/// Narrower than the ring and the slot editor side by side, as the Actions Ring
+/// tab is at the main window's minimum width.
 struct NarrowHost {
     panel: Entity<ActionRingPanel>,
 }
@@ -47,14 +46,13 @@ impl Render for NarrowHost {
 
 const NARROW_W: f32 = 500.;
 
-/// Draw the panel in the narrow column with an ephemeral config.
 fn draw_narrow_panel(cx: &mut TestAppContext) -> &mut VisualTestContext {
     cx.update(gpui_kit::init);
     cx.update(|cx| {
         let (commands, _) = tokio::sync::mpsc::unbounded_channel();
         let resolver = AssetResolver::new();
         let state =
-            cx.new(|_| AppState::new(Sources::in_memory(Config::ephemeral(), &resolver, commands)));
+            cx.new(|_| AppState::new(Sources::in_memory(Config::default(), &resolver, commands)));
         AppState::set_global(state, cx);
     });
     let (_, cx) = cx.add_window_view(|_, cx| NarrowHost {
@@ -221,19 +219,7 @@ fn the_ring_size_segment_shares_a_row_with_its_caption(cx: &mut TestAppContext) 
 /// under, in a window wide enough for the ring and the slot editor side by
 /// side.
 fn draw_device_panel(cx: &mut TestAppContext) -> (Entity<ActionRingPanel>, &mut VisualTestContext) {
-    cx.update(gpui_kit::init);
-    cx.update(|cx| {
-        let (commands, _) = tokio::sync::mpsc::unbounded_channel();
-        let resolver = AssetResolver::new();
-        let inventory = crate::state::tests::direct_inventory([0xa3, 0x93, 0xca, 0xe0]);
-        let state = cx.new(|_| {
-            AppState::new(Sources {
-                inventories: &[inventory],
-                ..Sources::in_memory(Config::ephemeral(), &resolver, commands)
-            })
-        });
-        AppState::set_global(state, cx);
-    });
+    set_device_state(cx);
     let (panel, cx) = cx.add_window_view(|_, cx| ActionRingPanel::new(cx));
     cx.simulate_resize(size(px(900.), px(1000.)));
     // Focus events, which end a recording, only fire in an active window.
@@ -241,6 +227,23 @@ fn draw_device_panel(cx: &mut TestAppContext) -> (Entity<ActionRingPanel>, &mut 
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
     (panel, cx)
+}
+
+/// An app state with one known mouse, whose ring has the standard items.
+fn set_device_state(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    cx.update(|cx| {
+        let (commands, _) = tokio::sync::mpsc::unbounded_channel();
+        let resolver = AssetResolver::new();
+        let inventory = crate::state::tests::direct_inventory([0xa3, 0x93, 0xca, 0xe0].into());
+        let state = cx.new(|_| {
+            AppState::new(Sources {
+                inventories: &[inventory],
+                ..Sources::in_memory(Config::default(), &resolver, commands)
+            })
+        });
+        AppState::set_global(state, cx);
+    });
 }
 
 /// Unfold the more actions (shortcut, path, text, command) if folded.
@@ -540,7 +543,7 @@ fn drafts_and_recordings_stay_with_the_profile_they_were_made_in(cx: &mut TestAp
     let open_profile = |cx: &mut VisualTestContext, app: Option<&str>| {
         cx.update(|_, cx| {
             AppState::apply(cx, |state| {
-                state.set_editing_action_ring_app(app.map(str::to_owned))
+                state.set_editing_action_ring_app(app.map(Into::into))
             });
         });
         cx.run_until_parked();
@@ -1347,4 +1350,39 @@ fn an_unreadable_application_list_leaves_the_item_alone(cx: &mut TestAppContext)
         top_entry(cx).and_then(|entry| entry.action().cloned()),
         Some(Action::Cut)
     );
+}
+
+/// A workflow needs a list of steps, so the ring edits it in a dialog; what
+/// the dialog saves lands on the item it was opened from.
+#[gpui::test]
+fn a_workflow_is_edited_from_the_item_that_runs_it(cx: &mut TestAppContext) {
+    let _locale = crate::services::i18n::LOCALE_LOCK.lock().unwrap();
+    rust_i18n::set_locale("en");
+    set_device_state(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let wait = |millis| Action::Workflow(vec![WorkflowStep::Delay { millis }]);
+    cx.update(|cx| {
+        AppState::apply(cx, |state| {
+            state.commit_action_ring_action(None, &[0], RingAction::new(wait(37)).unwrap())
+        });
+    });
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let panel = cx.new(ActionRingPanel::new);
+        gpui_kit::component::Root::new(panel, window, cx)
+    });
+    cx.simulate_resize(size(px(900.), px(1000.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let others = top_actions(cx).split_off(1);
+
+    click(cx, "edit-workflow");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    type_into(cx, "workflow-step-input-0", "38");
+    click(cx, "workflow-save");
+    cx.run_until_parked();
+
+    let saved = top_actions(cx);
+    assert_eq!(saved[0], wait(38));
+    assert_eq!(saved[1..], others, "the other items are untouched");
 }

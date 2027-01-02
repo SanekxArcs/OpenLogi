@@ -21,6 +21,7 @@ use gpui_kit::component::{
     tooltip::Tooltip,
     v_flex,
 };
+use openlogi_core::app::AppProfileKey;
 use openlogi_core::binding::{
     Action, ActionRingConfig, ActionRingIcon, ActionRingItem, ActionRingLayout, ActionRingPath,
     ActionRingSize, ApplicationTarget, Category, KeyCombo, LucideIcon, MAX_RING_ITEMS, RingAction,
@@ -36,7 +37,7 @@ use crate::features::binding_editor::{
     Recording, RecordsShortcut, ShortcutError, ShortcutRecorder,
 };
 use crate::features::keyboard::editors::{PowerUserKind, text_editor_placeholder};
-use crate::state::{AppState, StateEvent};
+use crate::state::{AppState, ConfigKey, StateEvent};
 use crate::ui::action::localized_action_label;
 use crate::ui::components::{Toggle, control_input, toggle_row};
 use crate::ui::custom_color::CustomColorPicker;
@@ -55,7 +56,7 @@ const PATH_EXAMPLE: &str = if cfg!(target_os = "windows") {
 /// The item a custom color is picked for: the profile, the ring, and the
 /// item's place in it.
 type ColorOwner = (
-    (Option<String>, Option<String>),
+    (Option<ConfigKey>, Option<AppProfileKey>),
     Option<String>,
     Option<ActionRingPath>,
 );
@@ -159,8 +160,7 @@ impl ActionRingPanel {
         }
     }
 
-    /// Get-or-create the three Power User text inputs, split out of `render`
-    /// to keep it under clippy's line budget.
+    /// Split out of `render` to keep it under clippy's line budget.
     fn power_user_inputs(
         &mut self,
         current: Option<&Action>,
@@ -201,7 +201,7 @@ impl ActionRingPanel {
 struct SeedKey {
     /// The device and application profile being edited, as
     /// [`AppState::action_ring_editor_owner`] names it.
-    owner: (Option<String>, Option<String>),
+    owner: (Option<ConfigKey>, Option<AppProfileKey>),
     ring: Option<String>,
     path: Option<ActionRingPath>,
     action: Option<Action>,
@@ -1827,9 +1827,8 @@ fn editor_input(
     state
 }
 
-/// Small / Medium / Large. Each button commits its own size: the group's own
-/// `on_click` hears only pointer clicks, so Enter and Space on a focused
-/// segment would not reach it.
+/// Each button commits its own size: the group's own `on_click` hears only
+/// pointer clicks, so Enter and Space on a focused segment would not reach it.
 fn size_segment(current: ActionRingSize, cx: &App) -> ButtonGroup {
     ButtonGroup::new("ring-size")
         .outline()

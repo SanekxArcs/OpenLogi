@@ -25,14 +25,11 @@ use crate::ui::custom_color::CustomColorPicker;
 use crate::ui::slider_row::SliderRow;
 use crate::ui::theme::{self, Palette};
 
-/// The coloured face of a swatch.
 const SWATCH: f32 = 24.;
-/// The selection ring around a swatch, and the clear gap between the two.
 const SWATCH_RING: f32 = 2.;
 const SWATCH_RING_GAP: f32 = 2.;
 
-/// Preset colors. Deliberately small — covering the common keyboard accent
-/// colors.
+/// Deliberately small — covering the common keyboard accent colors.
 const PALETTE: &[Rgb] = &[
     Rgb::new(0xff, 0x3b, 0x30),
     Rgb::new(0xff, 0x95, 0x00),
@@ -45,8 +42,6 @@ const PALETTE: &[Rgb] = &[
     Rgb::WHITE,
 ];
 
-/// The color the custom control stands for: the current color when the
-/// lighting is on and it is none of the presets.
 fn custom_color(current: &Lighting) -> Option<Rgb> {
     (current.enabled && !PALETTE.contains(&current.color)).then_some(current.color)
 }
@@ -72,7 +67,7 @@ pub struct LightingPanel {
 
 impl LightingPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let initial = AppState::try_read(cx).map_or(100, |s| s.lighting().brightness);
+        let initial = AppState::try_read(cx).map_or(100, |s| s.lighting().brightness.into_inner());
         // The slider drives the device only on release, to avoid streaming a
         // frame burst to the keyboard for every intermediate drag value.
         let brightness = CommitSlider::new(
@@ -83,7 +78,7 @@ impl LightingPanel {
                 AppState::apply(cx, |state| {
                     let mut lighting = state.lighting();
                     lighting.enabled = true;
-                    lighting.brightness = pct;
+                    lighting.brightness = openlogi_core::hid::Percent::clamped(pct);
                     state.commit_lighting(lighting)
                 });
             },
@@ -109,9 +104,6 @@ impl LightingPanel {
         }
     }
 
-    /// The custom-color control: the picker's trigger in a swatch-sized ring.
-    /// It shows the current color when that is none of the presets, and a
-    /// palette icon otherwise.
     fn custom_control(
         &self,
         current: &Lighting,
@@ -165,10 +157,10 @@ impl Render for LightingPanel {
         let pal = theme::palette(cx);
         let lighting = AppState::try_read(cx).map_or_else(Default::default, AppState::lighting);
 
-        // Pull the slider thumb to the active device's brightness whenever it
-        // changed in `AppState` (device switch / external edit), without
-        // disturbing an in-progress drag.
-        self.brightness.sync(lighting.brightness, window, cx);
+        // Follows a device switch or an external edit, without disturbing an
+        // in-progress drag.
+        self.brightness
+            .sync(lighting.brightness.into_inner(), window, cx);
 
         // Keep the closed picker on the device's color, so it opens there
         // after a device switch or a preset pick.
@@ -217,15 +209,16 @@ impl Render for LightingPanel {
                     Slider::new(self.brightness.slider()).horizontal(),
                 )
                 .value(
-                    format!("{}%", self.brightness.shown(lighting.brightness)),
+                    format!(
+                        "{}%",
+                        self.brightness.shown(lighting.brightness.into_inner())
+                    ),
                     ["100%"],
                 ),
             )
     }
 }
 
-/// One color swatch. Clicking it turns lighting on and sets that color.
-///
 /// The selection ring sits a gap outside the colour, the way the keypad's
 /// photo keys are ringed: a ring drawn on the swatch's own edge vanishes
 /// against a blue or indigo swatch. The ring also shows, muted, under the
