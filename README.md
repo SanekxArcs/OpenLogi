@@ -107,7 +107,7 @@ Things OpenLogi does that Options+ won't:
     </tr>
     <tr>
         <td width="50%"><img src="https://assets.openlogi.org/screenshots/macos/light/cards/actions-ring.png" width="400" alt="Actions Ring editor with eight slots around the cursor"></td>
-        <td width="50%"><b>Actions Ring</b><ul><li>Eight actions in a ring around the cursor, including custom shortcuts, applications, text, scripts, and workflows</li><li>Its own layout per application</li></ul></td>
+        <td width="50%"><b>Actions Ring</b><ul><li>Up to 16 items in a ring around the cursor, including custom shortcuts, applications, text, scripts, and workflows</li><li>Folders that open a ring of their own, up to three levels deep counting the main ring</li><li>Separate named rings, each opened by its own action</li><li>Your own name, color, and icon for each item, including icons from the Lucide library</li><li>Its own layout per application</li></ul></td>
     </tr>
     <tr>
         <td width="50%"><img src="https://assets.openlogi.org/screenshots/macos/light/cards/keys.png" width="400" alt="MX Keys S with three keys bound to Launchpad, Lock Screen, and Screenshot"></td>
@@ -167,7 +167,7 @@ Feature coverage depends on what each device reports; the app shows only the con
 | Per-application profiles | ✓ | ✓ | X11, wlroots (sway, Hyprland), GNOME with the [companion extension](crates/openlogi-hook/gnome-shell-extension/README.md), KDE Plasma with the [companion KWin script](crates/openlogi-hook/kwin-script/README.md) |
 | Mouse profile follows the window under the pointer | ✓ | ✓ | X11 only |
 | Actions Ring at the cursor | ✓ | ✓ | ✓; GNOME Wayland needs the [companion extension](crates/openlogi-hook/gnome-shell-extension/README.md) |
-| Named custom shortcuts, and ring slots with your own name and icon | ✓ | ✓ | ✓ |
+| Named custom shortcuts, and ring items with your own name, icon, and color | ✓ | ✓ | ✓ |
 | What a button or gesture ran, and a held gesture button's gestures, shown beside the pointer | ✓ | ✓ | ✓; on Wayland at the bottom of the screen |
 | Media keys | Native | Native | D-Bus MPRIS |
 | Window-manager actions (desktops, Mission Control, …) | Native | Native equivalents | GNOME, KDE (KWin), Hyprland; some macOS-only actions do nothing |

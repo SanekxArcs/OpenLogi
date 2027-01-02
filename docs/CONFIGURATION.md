@@ -281,8 +281,10 @@ Common device fields are:
   field is absent, the agent selects host mode only if a setting needs it: a
   `report_rate`, a G-Shift binding, or a remapped button that the mouse
   reports only in host mode. Otherwise the agent leaves the onboard mode alone
-- `action_ring`: default and complete per-application eight-slot layouts;
-  `action_ring.per_app` takes the same selectors as `per_app_bindings`,
+- `action_ring`: default and complete per-application layouts. Each ring level
+  holds up to 16 `items`, and folders nest up to three levels deep, counting
+  the top one. `action_ring.rings` holds further named rings, each opened by
+  `ShowNamedActionsRing` with its name. `action_ring.per_app` takes the same selectors as `per_app_bindings`,
   including the Windows `exe:<filename>` fallback and `app:<alias>` keys
 - `lighting`: `enabled`, `color` as `"RRGGBB"`, and `brightness` from 0 to 100.
   The Lighting tab sets `color` from its nine presets or from the custom-color
@@ -817,7 +819,7 @@ action replaces the wheel hold in that application.
 An Actions Ring entry wraps the action and may add an icon or literal label:
 
 ```toml
-Top = { action = { CustomShortcut = "Cmd+Shift+P" }, icon = "Keyboard", label = "Command Palette" }
+items = [{ action = { CustomShortcut = "Cmd+Shift+P" }, icon = "Keyboard", label = "Command Palette" }]
 ```
 
 `ShowActionsRing` is rejected inside a ring slot to prevent recursive rings.
